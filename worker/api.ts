@@ -15,8 +15,30 @@ import { verifyUnsubscribeToken } from '../src/lib/unsubscribeToken'
 import { DEFAULT_SEO_SETTINGS, DEFAULT_SETTINGS } from '../src/lib/types'
 import { mergeSettings } from '../src/lib/mergeSettings'
 import { normalizeCategory } from '../src/lib/normalizeCategory'
+import { isArticleCategory } from '../src/lib/articlePath'
 import { ensureScheduleTable, readScheduleSnapshot, syncSchedule } from './schedule/sync'
 import { sortEventsChronologically, withStatus } from './schedule/status'
+
+/** Extract article slug from public paths: /{category}/{slug} or legacy /article/{slug}. */
+function articleSlugFromPath(pagePath: string): string {
+  const legacy = pagePath.match(/^\/article\/([^/?#]+)/)
+  if (legacy) {
+    try {
+      return decodeURIComponent(legacy[1])
+    } catch {
+      return legacy[1]
+    }
+  }
+  const parts = pagePath.split('/').filter(Boolean)
+  if (parts.length >= 2 && isArticleCategory(parts[0])) {
+    try {
+      return decodeURIComponent(parts[1])
+    } catch {
+      return parts[1]
+    }
+  }
+  return ''
+}
 
 type ArticleRow = {
   id: string
@@ -133,6 +155,7 @@ async function ensureStatsAdsTables(env: Env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_page_views_day ON page_views(day)`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_page_views_created ON page_views(created_at)`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_page_views_path ON page_views(path)`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_page_views_slug ON page_views(article_slug)`),
     env.DB.prepare(`CREATE TABLE IF NOT EXISTS ads (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -160,6 +183,40 @@ async function ensureStatsAdsTables(env: Env) {
       updated_at INTEGER NOT NULL,
       created_by TEXT NOT NULL DEFAULT ''
     )`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS article_likes (
+      id TEXT PRIMARY KEY,
+      article_id TEXT NOT NULL,
+      visitor_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      UNIQUE(article_id, visitor_id)
+    )`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_article_likes_article ON article_likes(article_id)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS article_comments (
+      id TEXT PRIMARY KEY,
+      article_id TEXT NOT NULL,
+      author_name TEXT NOT NULL,
+      author_email TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      visitor_id TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      reviewed_at INTEGER,
+      reviewed_by TEXT NOT NULL DEFAULT ''
+    )`),
+    env.DB.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_article_comments_article ON article_comments(article_id, status, created_at)`,
+    ),
+    env.DB.prepare(
+      `CREATE INDEX IF NOT EXISTS idx_article_comments_status ON article_comments(status, created_at)`,
+    ),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS article_shares (
+      id TEXT PRIMARY KEY,
+      article_id TEXT NOT NULL,
+      channel TEXT NOT NULL DEFAULT '',
+      visitor_id TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_article_shares_article ON article_shares(article_id)`),
   ])
   // Columns added after the table first shipped — safe no-ops when they already exist
   try {
@@ -172,7 +229,42 @@ async function ensureStatsAdsTables(env: Env) {
   } catch {
     // column already exists
   }
+  // No moderation queue — surface any leftover pending comments as approved
+  try {
+    await env.DB.prepare(
+      `UPDATE article_comments SET status = 'approved' WHERE status = 'pending'`,
+    ).run()
+  } catch {
+    // table may not exist yet on first create path
+  }
   statsAdsTablesReady = true
+}
+
+type CommentRow = {
+  id: string
+  article_id: string
+  author_name: string
+  author_email: string
+  body: string
+  status: string
+  visitor_id: string
+  created_at: number
+  reviewed_at: number | null
+  reviewed_by: string
+}
+
+function mapComment(row: CommentRow, opts?: { includeEmail?: boolean }) {
+  return {
+    id: row.id,
+    articleId: row.article_id,
+    authorName: row.author_name,
+    ...(opts?.includeEmail ? { authorEmail: row.author_email } : {}),
+    body: row.body,
+    status: row.status,
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at,
+    reviewedBy: row.reviewed_by,
+  }
 }
 
 function deviceFromUserAgent(ua: string): string {
@@ -682,12 +774,13 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
 
     // --- Analytics tracking (public) ---
     if (path === '/api/track' && method === 'POST') {
+      await ensureStatsAdsTables(env)
       const body = await parseJson<{ path?: string; referrer?: string; visitorId?: string }>(request)
       const pagePath = (body?.path || '').slice(0, 500)
       if (!pagePath || !pagePath.startsWith('/') || pagePath.startsWith('/admin')) {
         return json({ ok: true })
       }
-      const slugMatch = pagePath.match(/^\/article\/([^/?#]+)/)
+      const articleSlug = articleSlugFromPath(pagePath)
       let referrerHost = ''
       try {
         if (body?.referrer) {
@@ -709,7 +802,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         .bind(
           id(),
           pagePath,
-          slugMatch ? decodeURIComponent(slugMatch[1]) : '',
+          articleSlug,
           referrerHost,
           String(body?.visitorId || '').slice(0, 64),
           country,
@@ -725,6 +818,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     if (path === '/api/stats/traffic' && method === 'GET') {
       const auth = await requireUser(request, env, 'view_stats')
       if ('error' in auth) return auth.error
+      await ensureStatsAdsTables(env)
       const days = Math.min(Math.max(Number(url.searchParams.get('days') || '30'), 1), 365)
       const since = Date.now() - days * 86_400_000
       const prevSince = since - days * 86_400_000
@@ -815,6 +909,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     if (path === '/api/stats/insights' && method === 'GET') {
       const auth = await requireUser(request, env, 'view_stats')
       if ('error' in auth) return auth.error
+      await ensureStatsAdsTables(env)
       const daysRaw = url.searchParams.get('days')
       const days =
         daysRaw === null || daysRaw === '' || daysRaw === 'all'
@@ -902,6 +997,66 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         monthlyPosts: (monthly.results || []).reverse(),
         subscriberCount: subscribers?.count || 0,
         trackingSince: firstView?.first || null,
+      })
+    }
+
+    // --- Per-article engagement stats (staff) ---
+    if (path === '/api/stats/articles' && method === 'GET') {
+      const auth = await requireUser(request, env, 'view_stats')
+      if ('error' in auth) return auth.error
+      await ensureStatsAdsTables(env)
+      const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || '50'), 1), 200)
+      const rows = await env.DB.prepare(
+        `SELECT a.id, a.title, a.slug, a.category, a.status, a.published_at,
+                COALESCE(v.views, 0) AS views,
+                COALESCE(l.likes, 0) AS likes,
+                COALESCE(c.comments, 0) AS comments,
+                COALESCE(s.shares, 0) AS shares
+         FROM articles a
+         LEFT JOIN (
+           SELECT article_slug AS slug, COUNT(*) AS views
+           FROM page_views WHERE article_slug != '' GROUP BY article_slug
+         ) v ON v.slug = a.slug
+         LEFT JOIN (
+           SELECT article_id, COUNT(*) AS likes FROM article_likes GROUP BY article_id
+         ) l ON l.article_id = a.id
+         LEFT JOIN (
+           SELECT article_id, COUNT(*) AS comments
+           FROM article_comments WHERE status = 'approved' GROUP BY article_id
+         ) c ON c.article_id = a.id
+         LEFT JOIN (
+           SELECT article_id, COUNT(*) AS shares FROM article_shares GROUP BY article_id
+         ) s ON s.article_id = a.id
+         WHERE a.status = 'published'
+         ORDER BY views DESC, a.published_at DESC
+         LIMIT ?`,
+      )
+        .bind(limit)
+        .all<{
+          id: string
+          title: string
+          slug: string
+          category: string
+          status: string
+          published_at: number | null
+          views: number
+          likes: number
+          comments: number
+          shares: number
+        }>()
+      return json({
+        articles: (rows.results || []).map((r) => ({
+          id: r.id,
+          title: r.title,
+          slug: r.slug,
+          category: r.category,
+          status: r.status,
+          publishedAt: r.published_at,
+          views: r.views,
+          likes: r.likes,
+          comments: r.comments,
+          shares: r.shares,
+        })),
       })
     }
 
@@ -1214,6 +1369,182 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       if (!row) return json({ error: 'Not found' }, { status: 404 })
       if (!staff && row.status !== 'published') return json({ error: 'Not found' }, { status: 404 })
       return json({ article: mapArticle(row) })
+    }
+
+    // --- Public likes / comments ---
+    const articleEngagement = path.match(/^\/api\/articles\/([^/]+)\/engagement$/)
+    if (articleEngagement && method === 'GET') {
+      await ensureStatsAdsTables(env)
+      const articleId = articleEngagement[1]
+      const visitorId = (url.searchParams.get('visitorId') || '').slice(0, 64)
+      const article = await env.DB.prepare(`SELECT id, status FROM articles WHERE id = ?`)
+        .bind(articleId)
+        .first<{ id: string; status: string }>()
+      if (!article) return json({ error: 'Not found' }, { status: 404 })
+      if (article.status !== 'published') {
+        const staff = await getSessionUser(request, env)
+        if (!staff) return json({ error: 'Not found' }, { status: 404 })
+      }
+      const [likesRow, likedRow, comments] = await Promise.all([
+        env.DB.prepare(`SELECT COUNT(*) AS count FROM article_likes WHERE article_id = ?`)
+          .bind(articleId)
+          .first<{ count: number }>(),
+        visitorId
+          ? env.DB.prepare(
+              `SELECT id FROM article_likes WHERE article_id = ? AND visitor_id = ?`,
+            )
+              .bind(articleId, visitorId)
+              .first<{ id: string }>()
+          : Promise.resolve(null),
+        env.DB.prepare(
+          `SELECT * FROM article_comments
+           WHERE article_id = ? AND status = 'approved'
+           ORDER BY created_at ASC LIMIT 200`,
+        )
+          .bind(articleId)
+          .all<CommentRow>(),
+      ])
+      return json({
+        likes: likesRow?.count || 0,
+        liked: Boolean(likedRow),
+        comments: (comments.results || []).map((c) => mapComment(c)),
+      })
+    }
+
+    const articleLike = path.match(/^\/api\/articles\/([^/]+)\/like$/)
+    if (articleLike && method === 'POST') {
+      await ensureStatsAdsTables(env)
+      const articleId = articleLike[1]
+      const body = await parseJson<{ visitorId?: string }>(request)
+      const visitorId = String(body?.visitorId || '').slice(0, 64)
+      if (!visitorId) return json({ error: 'visitorId required' }, { status: 400 })
+      const article = await env.DB.prepare(
+        `SELECT id FROM articles WHERE id = ? AND status = 'published'`,
+      )
+        .bind(articleId)
+        .first<{ id: string }>()
+      if (!article) return json({ error: 'Not found' }, { status: 404 })
+      const existing = await env.DB.prepare(
+        `SELECT id FROM article_likes WHERE article_id = ? AND visitor_id = ?`,
+      )
+        .bind(articleId, visitorId)
+        .first<{ id: string }>()
+      if (existing) {
+        await env.DB.prepare(`DELETE FROM article_likes WHERE id = ?`).bind(existing.id).run()
+      } else {
+        await env.DB.prepare(
+          `INSERT INTO article_likes (id, article_id, visitor_id, created_at) VALUES (?, ?, ?, ?)`,
+        )
+          .bind(id(), articleId, visitorId, Date.now())
+          .run()
+      }
+      const likesRow = await env.DB.prepare(
+        `SELECT COUNT(*) AS count FROM article_likes WHERE article_id = ?`,
+      )
+        .bind(articleId)
+        .first<{ count: number }>()
+      return json({ likes: likesRow?.count || 0, liked: !existing })
+    }
+
+    const articleComments = path.match(/^\/api\/articles\/([^/]+)\/comments$/)
+    if (articleComments && method === 'POST') {
+      await ensureStatsAdsTables(env)
+      const articleId = articleComments[1]
+      const body = await parseJson<{
+        name?: string
+        email?: string
+        body?: string
+        visitorId?: string
+      }>(request)
+      const authorName = String(body?.name || '')
+        .trim()
+        .slice(0, 80)
+      const authorEmail = String(body?.email || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 120)
+      const commentBody = String(body?.body || '')
+        .trim()
+        .slice(0, 2000)
+      const visitorId = String(body?.visitorId || '').slice(0, 64)
+      if (!authorName || authorName.length < 2) {
+        return json({ error: 'Name is required' }, { status: 400 })
+      }
+      if (!authorEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(authorEmail)) {
+        return json({ error: 'Valid email is required' }, { status: 400 })
+      }
+      if (!commentBody || commentBody.length < 3) {
+        return json({ error: 'Comment is too short' }, { status: 400 })
+      }
+      const article = await env.DB.prepare(
+        `SELECT id FROM articles WHERE id = ? AND status = 'published'`,
+      )
+        .bind(articleId)
+        .first<{ id: string }>()
+      if (!article) return json({ error: 'Not found' }, { status: 404 })
+
+      const hourAgo = Date.now() - 3_600_000
+      const recent = await env.DB.prepare(
+        `SELECT COUNT(*) AS count FROM article_comments
+         WHERE created_at >= ? AND (visitor_id = ? OR author_email = ?)`,
+      )
+        .bind(hourAgo, visitorId || '__none__', authorEmail)
+        .first<{ count: number }>()
+      if ((recent?.count || 0) >= 5) {
+        return json({ error: 'Too many comments. Please try again later.' }, { status: 429 })
+      }
+
+      const commentId = id()
+      const now = Date.now()
+      await env.DB.prepare(
+        `INSERT INTO article_comments
+         (id, article_id, author_name, author_email, body, status, visitor_id, created_at, reviewed_at, reviewed_by)
+         VALUES (?, ?, ?, ?, ?, 'approved', ?, ?, NULL, '')`,
+      )
+        .bind(commentId, articleId, authorName, authorEmail, commentBody, visitorId, now)
+        .run()
+      return json({
+        ok: true,
+        comment: {
+          id: commentId,
+          articleId,
+          authorName,
+          body: commentBody,
+          status: 'approved',
+          createdAt: now,
+        },
+      })
+    }
+
+    const articleShare = path.match(/^\/api\/articles\/([^/]+)\/share$/)
+    if (articleShare && method === 'POST') {
+      await ensureStatsAdsTables(env)
+      const articleId = articleShare[1]
+      const body = await parseJson<{ channel?: string; visitorId?: string }>(request)
+      const channel = String(body?.channel || 'other')
+        .trim()
+        .toLowerCase()
+        .slice(0, 32)
+      const visitorId = String(body?.visitorId || '').slice(0, 64)
+      const allowed = new Set(['x', 'facebook', 'whatsapp', 'copy', 'other'])
+      if (!allowed.has(channel)) return json({ error: 'Invalid channel' }, { status: 400 })
+      const article = await env.DB.prepare(
+        `SELECT id FROM articles WHERE id = ? AND status = 'published'`,
+      )
+        .bind(articleId)
+        .first<{ id: string }>()
+      if (!article) return json({ error: 'Not found' }, { status: 404 })
+      await env.DB.prepare(
+        `INSERT INTO article_shares (id, article_id, channel, visitor_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+      )
+        .bind(id(), articleId, channel, visitorId, Date.now())
+        .run()
+      const sharesRow = await env.DB.prepare(
+        `SELECT COUNT(*) AS count FROM article_shares WHERE article_id = ?`,
+      )
+        .bind(articleId)
+        .first<{ count: number }>()
+      return json({ shares: sharesRow?.count || 0 })
     }
 
     const articleMatch = path.match(/^\/api\/articles\/([^/]+)$/)
@@ -2735,7 +3066,9 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
 
     const seoOverrideMatch = path.match(/^\/api\/seo\/overrides\/([^/]+)$/)
     if (seoOverrideMatch && method === 'PUT') {
-      const auth = await requireUser(request, env, 'manage_seo')
+      // Per-article SEO is editable by anyone who can edit articles (authors/editors/admins/seo).
+      // Global SEO settings remain gated by manage_seo.
+      const auth = await requireUser(request, env, 'edit_own_article')
       if ('error' in auth) return auth.error
       const articleId = seoOverrideMatch[1]
       const body = await parseJson<{

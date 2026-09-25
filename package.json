@@ -4,16 +4,14 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/dev.mjs",
-    "dev:vite": "vite",
-    "dev:worker": "wrangler dev --port 8787",
+    "dev": "vite",
     "build": "node scripts/generate-sitemap.mjs && tsc -b && vite build",
     "sitemap": "node scripts/generate-sitemap.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "vite preview",
-    "deploy": "npx wrangler deploy",
+    "preview": "npm run build && vite preview",
+    "deploy": "npm run build && wrangler deploy",
     "import:wp": "node scripts/import-wp.mjs",
     "seed:d1": "node scripts/seed-d1.mjs",
     "db:migrate": "npx wrangler d1 execute thefastestsector --local --file=worker/schema.sql",
@@ -35,6 +33,7 @@
     "tailwindcss": "^4.2.2"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.60.0",
     "@cloudflare/workers-types": "^5.20260816.1",
     "@eslint/js": "^9.39.4",
     "@testing-library/jest-dom": "^6.9.1",

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { formatDistanceToNow, format } from 'date-fns'
 import { useArticles } from '../../hooks/useArticles'
 import { useAuth } from '../../hooks/useAuth'
+import { api } from '../../lib/api'
 import { CATEGORY_LABELS } from '../../lib/types'
 import type { Article } from '../../lib/types'
 import Pagination from '../../components/Pagination'
@@ -17,11 +18,16 @@ import {
   Clock,
   CalendarClock,
   ClipboardCheck,
+  Heart,
+  MessageSquare,
+  Share2,
 } from 'lucide-react'
 
 const PAGE_SIZE = 20
 
 type ArticleFilter = 'all' | 'published' | 'draft' | 'ready_for_review' | 'scheduled'
+
+type ArticleStat = { views: number; likes: number; comments: number; shares: number }
 
 const FILTER_TABS: { id: ArticleFilter; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -55,6 +61,7 @@ export default function Dashboard() {
   const canPublish = can('publish_article')
   const canDelete = can('edit_any_article')
   const [articles, setArticles] = useState<Article[]>([])
+  const [statsById, setStatsById] = useState<Record<string, ArticleStat>>({})
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<ArticleFilter>('all')
   const [page, setPage] = useState(1)
@@ -77,6 +84,32 @@ export default function Dashboard() {
   useEffect(() => {
     setPage(1)
   }, [filter])
+
+  useEffect(() => {
+    let cancelled = false
+    api<{
+      articles: { id: string; views: number; likes: number; comments: number; shares: number }[]
+    }>('/api/stats/articles?limit=200')
+      .then((d) => {
+        if (cancelled) return
+        const map: Record<string, ArticleStat> = {}
+        for (const row of d.articles || []) {
+          map[row.id] = {
+            views: row.views,
+            likes: row.likes,
+            comments: row.comments,
+            shares: row.shares ?? 0,
+          }
+        }
+        setStatsById(map)
+      })
+      .catch(() => {
+        if (!cancelled) setStatsById({})
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const handleDelete = async (id: string) => {
     if (!confirm('Are you sure you want to delete this article?')) return
@@ -217,12 +250,15 @@ export default function Dashboard() {
                 <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Title</th>
                 <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Category</th>
                 <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
+                <th className="text-right px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider hidden lg:table-cell">Stats</th>
                 <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Date</th>
                 <th className="text-right px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {articles.map((article) => (
+              {articles.map((article) => {
+                const stats = statsById[article.id]
+                return (
                 <tr key={article.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-3">
@@ -293,6 +329,30 @@ export default function Dashboard() {
                       </span>
                     )}
                   </td>
+                  <td className="px-5 py-4 hidden lg:table-cell">
+                    {article.status === 'published' && stats ? (
+                      <div className="flex items-center justify-end gap-3 text-[11px] text-gray-500 tabular-nums">
+                        <span className="inline-flex items-center gap-1" title="Views">
+                          <Eye className="w-3 h-3" />
+                          {stats.views}
+                        </span>
+                        <span className="inline-flex items-center gap-1" title="Likes">
+                          <Heart className="w-3 h-3" />
+                          {stats.likes}
+                        </span>
+                        <span className="inline-flex items-center gap-1" title="Comments">
+                          <MessageSquare className="w-3 h-3" />
+                          {stats.comments}
+                        </span>
+                        <span className="inline-flex items-center gap-1" title="Shares">
+                          <Share2 className="w-3 h-3" />
+                          {stats.shares}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="block text-right text-xs text-gray-300">—</span>
+                    )}
+                  </td>
                   <td className="px-5 py-4 text-xs text-gray-400">
                     {article.createdAt && !isNaN(article.createdAt) ? formatDistanceToNow(new Date(article.createdAt), { addSuffix: true }) : '—'}
                   </td>
@@ -324,7 +384,7 @@ export default function Dashboard() {
                     </div>
                   </td>
                 </tr>
-              ))}
+              )})}
             </tbody>
           </table>
         )}

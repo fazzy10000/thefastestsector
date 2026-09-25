@@ -1,6 +1,6 @@
 const VISITOR_KEY = 'tfs_visitor_id'
 
-function getVisitorId(): string {
+export function getVisitorId(): string {
   try {
     let id = localStorage.getItem(VISITOR_KEY)
     if (!id) {

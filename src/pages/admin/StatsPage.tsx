@@ -10,7 +10,13 @@ import {
   Users,
   Mail,
   MousePointerClick,
+  Heart,
+  MessageSquare,
+  Share2,
+  ArrowDown,
+  ArrowUp,
 } from 'lucide-react'
+import { articlePath } from '../../lib/articlePath'
 
 // ---------- Types ----------
 
@@ -49,12 +55,13 @@ type Subscriber = {
   createdAt: number
 }
 
-const TABS = ['traffic', 'insights', 'subscribers'] as const
+const TABS = ['traffic', 'insights', 'articles', 'subscribers'] as const
 type Tab = (typeof TABS)[number]
 
 const TAB_LABELS: Record<Tab, string> = {
   traffic: 'Traffic',
   insights: 'Insights',
+  articles: 'Articles',
   subscribers: 'Subscribers',
 }
 
@@ -756,6 +763,169 @@ function SubscribersTab() {
   )
 }
 
+// ---------- Articles tab ----------
+
+type ArticleStatRow = {
+  id: string
+  title: string
+  slug: string
+  category: string
+  publishedAt: number | null
+  views: number
+  likes: number
+  comments: number
+  shares: number
+}
+
+type ArticleSortKey = 'views' | 'likes' | 'comments' | 'shares'
+
+function ArticlesTab() {
+  const [rows, setRows] = useState<ArticleStatRow[]>([])
+  const [loading, setLoading] = useState(true)
+  const [sortKey, setSortKey] = useState<ArticleSortKey>('views')
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    api<{ articles: ArticleStatRow[] }>('/api/stats/articles?limit=100')
+      .then((d) => {
+        if (!cancelled) setRows(d.articles || [])
+      })
+      .catch(() => {
+        if (!cancelled) setRows([])
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const sorted = useMemo(() => {
+    const copy = [...rows]
+    copy.sort((a, b) => {
+      const av = a[sortKey] ?? 0
+      const bv = b[sortKey] ?? 0
+      if (av === bv) return (a.title || '').localeCompare(b.title || '')
+      return sortDir === 'desc' ? bv - av : av - bv
+    })
+    return copy
+  }, [rows, sortKey, sortDir])
+
+  const toggleSort = (key: ArticleSortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))
+    } else {
+      setSortKey(key)
+      setSortDir('desc')
+    }
+  }
+
+  const SortHeader = ({
+    label,
+    column,
+  }: {
+    label: string
+    column: ArticleSortKey
+  }) => {
+    const active = sortKey === column
+    return (
+      <th className="text-right px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+        <button
+          type="button"
+          onClick={() => toggleSort(column)}
+          className={`inline-flex items-center gap-1 ml-auto hover:text-gray-900 transition-colors ${
+            active ? 'text-gray-900' : ''
+          }`}
+        >
+          {label}
+          {active ? (
+            sortDir === 'desc' ? (
+              <ArrowDown className="w-3.5 h-3.5" />
+            ) : (
+              <ArrowUp className="w-3.5 h-3.5" />
+            )
+          ) : (
+            <span className="w-3.5 h-3.5 inline-block opacity-30" aria-hidden />
+          )}
+        </button>
+      </th>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-gray-500">
+        Lifetime views, likes, comments, and shares for published articles. Click a column to sort.
+      </p>
+      <div className="bg-white rounded-xl shadow-sm overflow-x-auto">
+        {loading ? (
+          <p className="p-8 text-center text-gray-400 text-sm">Loading…</p>
+        ) : sorted.length === 0 ? (
+          <p className="p-8 text-center text-gray-400 text-sm">No published article stats yet.</p>
+        ) : (
+          <table className="w-full min-w-[720px]">
+            <thead>
+              <tr className="border-b border-gray-100">
+                <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Article
+                </th>
+                <SortHeader label="Views" column="views" />
+                <SortHeader label="Likes" column="likes" />
+                <SortHeader label="Comments" column="comments" />
+                <SortHeader label="Shares" column="shares" />
+              </tr>
+            </thead>
+            <tbody>
+              {sorted.map((r) => (
+                <tr key={r.id} className="border-b border-gray-50 hover:bg-gray-50">
+                  <td className="px-5 py-3">
+                    <Link
+                      to={articlePath({ category: r.category, slug: r.slug })}
+                      className="text-sm font-medium text-gray-900 hover:text-primary line-clamp-1"
+                    >
+                      {r.title}
+                    </Link>
+                    <p className="text-[11px] text-gray-400 mt-0.5">
+                      {CATEGORY_LABELS[r.category as Category] || r.category}
+                    </p>
+                  </td>
+                  <td className="px-5 py-3 text-right text-sm tabular-nums text-gray-700">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      <Eye className="w-3.5 h-3.5 text-gray-400" />
+                      {r.views}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-right text-sm tabular-nums text-gray-700">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      <Heart className="w-3.5 h-3.5 text-gray-400" />
+                      {r.likes}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-right text-sm tabular-nums text-gray-700">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      <MessageSquare className="w-3.5 h-3.5 text-gray-400" />
+                      {r.comments}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-right text-sm tabular-nums text-gray-700">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      <Share2 className="w-3.5 h-3.5 text-gray-400" />
+                      {r.shares ?? 0}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  )
+}
+
 // ---------- Page ----------
 
 export default function StatsPage() {
@@ -775,11 +945,11 @@ export default function StatsPage() {
     <div>
       <div className="mb-6" data-tour="stats-header">
         <h1 className="text-2xl font-bold text-gray-900">Traffic & Insights</h1>
-        <p className="text-gray-500 text-sm mt-1">Traffic, insights, and subscribers</p>
+        <p className="text-gray-500 text-sm mt-1">Traffic, insights, per-article stats, and subscribers</p>
       </div>
 
       <div className="border-b border-gray-200 mb-6">
-        <div className="flex gap-6 overflow-x-auto">
+        <div className="flex flex-wrap gap-6">
           {TABS.map((t) => (
             <button
               key={t}
@@ -798,6 +968,7 @@ export default function StatsPage() {
 
       {tab === 'traffic' && <TrafficTab />}
       {tab === 'insights' && <InsightsTab />}
+      {tab === 'articles' && <ArticlesTab />}
       {tab === 'subscribers' && <SubscribersTab />}
     </div>
   )

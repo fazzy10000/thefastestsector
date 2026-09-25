@@ -192,6 +192,43 @@ CREATE TABLE IF NOT EXISTS page_views (
 CREATE INDEX IF NOT EXISTS idx_page_views_day ON page_views(day);
 CREATE INDEX IF NOT EXISTS idx_page_views_created ON page_views(created_at);
 CREATE INDEX IF NOT EXISTS idx_page_views_path ON page_views(path);
+CREATE INDEX IF NOT EXISTS idx_page_views_slug ON page_views(article_slug);
+
+CREATE TABLE IF NOT EXISTS article_likes (
+  id TEXT PRIMARY KEY,
+  article_id TEXT NOT NULL,
+  visitor_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(article_id, visitor_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_article_likes_article ON article_likes(article_id);
+
+CREATE TABLE IF NOT EXISTS article_comments (
+  id TEXT PRIMARY KEY,
+  article_id TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  author_email TEXT NOT NULL DEFAULT '',
+  body TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending', -- pending | approved | rejected
+  visitor_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  reviewed_at INTEGER,
+  reviewed_by TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_article_comments_article ON article_comments(article_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_article_comments_status ON article_comments(status, created_at);
+
+CREATE TABLE IF NOT EXISTS article_shares (
+  id TEXT PRIMARY KEY,
+  article_id TEXT NOT NULL,
+  channel TEXT NOT NULL DEFAULT '',
+  visitor_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_article_shares_article ON article_shares(article_id);
 
 CREATE TABLE IF NOT EXISTS ads (
   id TEXT PRIMARY KEY,

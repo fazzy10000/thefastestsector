@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -10,6 +10,7 @@ import { useArticles } from '../../hooks/useArticles'
 import { useAuthors } from '../../hooks/useAuthors'
 import { useAuth } from '../../hooks/useAuth'
 import { useImageUpload } from '../../hooks/useImageUpload'
+import { useSEO } from '../../hooks/useSEO'
 import { useVersions } from '../../hooks/useVersions'
 import { isVideoFile, isVideoUrl, MEDIA_ACCEPT } from '../../lib/mediaFiles'
 import { CATEGORY_LABELS, CONTENT_TYPE_LABELS } from '../../lib/types'
@@ -66,6 +67,7 @@ export default function ArticleEditor() {
   const { uploadImage, uploading } = useImageUpload()
   const { createAsset } = useMediaLibrary({ autoFetch: false })
   const { versions, fetchVersions, saveVersion } = useVersions(id)
+  const { overrides, saveOverride } = useSEO()
   const isEditing = Boolean(id)
 
   const [title, setTitle] = useState('')
@@ -85,16 +87,29 @@ export default function ArticleEditor() {
   const [status, setStatus] = useState<ArticleStatus>('draft')
   const [featured, setFeatured] = useState(false)
   const [scheduledAt, setScheduledAt] = useState<string>('')
+  const [publishedAt, setPublishedAt] = useState<number | null>(null)
+  const [createdAt, setCreatedAt] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [saveSuccess, setSaveSuccess] = useState('')
+  const [autoSaveNote, setAutoSaveNote] = useState('')
+  const [dirty, setDirty] = useState(false)
   const [loadingArticle, setLoadingArticle] = useState(!!id)
   const [focusKeyphrase, setFocusKeyphrase] = useState('')
   const [metaTitle, setMetaTitle] = useState('')
   const [metaDescription, setMetaDescription] = useState('')
+  const [seoNoIndex, setSeoNoIndex] = useState(false)
   const [showImageTools, setShowImageTools] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const [contentHtml, setContentHtml] = useState('')
   const [mediaPickerFor, setMediaPickerFor] = useState<'featured' | 'content' | null>(null)
+
+  const savingRef = useRef(false)
+  const ignoreChangesRef = useRef(true)
+  const handleSaveRef = useRef<(
+    saveStatus?: ArticleStatus,
+    options?: { auto?: boolean },
+  ) => Promise<void>>(async () => {})
 
   const editor = useEditor({
     extensions: [
@@ -110,6 +125,7 @@ export default function ArticleEditor() {
 
   useEffect(() => {
     if (id) {
+      ignoreChangesRef.current = true
       getArticle(id).then((article) => {
         if (article) {
           setTitle(article.title)
@@ -128,23 +144,81 @@ export default function ArticleEditor() {
           setFeaturedImage(article.featuredImage)
           setStatus(article.status)
           setFeatured(article.featured)
+          setPublishedAt(article.publishedAt ?? null)
+          setCreatedAt(article.createdAt ?? null)
           if (article.scheduledAt) {
             setScheduledAt(new Date(article.scheduledAt).toISOString().slice(0, 16))
           }
           editor?.commands.setContent(article.content)
           setContentHtml(article.content)
         }
+        setDirty(false)
         setLoadingArticle(false)
+        requestAnimationFrame(() => {
+          ignoreChangesRef.current = false
+        })
       })
       fetchVersions()
+    } else {
+      ignoreChangesRef.current = false
     }
   }, [id, getArticle, editor, fetchVersions])
+
+  useEffect(() => {
+    if (!id) return
+    const override = overrides[id]
+    if (!override) return
+    ignoreChangesRef.current = true
+    setMetaTitle(override.metaTitle || '')
+    setMetaDescription(override.metaDescription || '')
+    setFocusKeyphrase(override.focusKeyphrase || '')
+    setSeoNoIndex(Boolean(override.noIndex))
+    requestAnimationFrame(() => {
+      ignoreChangesRef.current = false
+    })
+  }, [id, overrides])
+
+  useEffect(() => {
+    if (!saveSuccess) return
+    const timer = window.setTimeout(() => setSaveSuccess(''), 3000)
+    return () => window.clearTimeout(timer)
+  }, [saveSuccess])
+
+  useEffect(() => {
+    if (!autoSaveNote) return
+    const timer = window.setTimeout(() => setAutoSaveNote(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [autoSaveNote])
 
   useEffect(() => {
     if (!isEditing && title) {
       setSlug(slugify(title))
     }
   }, [title, isEditing])
+
+  useEffect(() => {
+    if (loadingArticle || ignoreChangesRef.current) return
+    setDirty(true)
+  }, [
+    title,
+    slug,
+    excerpt,
+    contentHtml,
+    category,
+    contentType,
+    tags,
+    author,
+    authorId,
+    editorName,
+    featuredImage,
+    featured,
+    scheduledAt,
+    focusKeyphrase,
+    metaTitle,
+    metaDescription,
+    seoNoIndex,
+    loadingArticle,
+  ])
 
   const handleImageUpload = useCallback(async (file: File, target: 'featured' | 'content') => {
     if (target === 'featured' && isVideoFile(file)) {
@@ -171,19 +245,29 @@ export default function ArticleEditor() {
     }
   }, [uploadImage, editor, createAsset, uid])
 
-  const handleSave = async (saveStatus?: ArticleStatus) => {
+  const handleSave = async (saveStatus?: ArticleStatus, options?: { auto?: boolean }) => {
+    const isAuto = options?.auto === true
     if (!editor) return
     if (!title.trim()) {
-      setSaveError('Please add a title before saving.')
+      if (!isAuto) setSaveError('Please add a title before saving.')
       return
     }
+    if (savingRef.current) return
+
+    savingRef.current = true
     setSaving(true)
-    setSaveError('')
+    if (!isAuto) {
+      setSaveError('')
+      setSaveSuccess('')
+    }
 
     let finalStatus = saveStatus || status
     if (!canPublish) {
       if (finalStatus === 'published' || finalStatus === 'scheduled') {
-        setSaveError('Only editors and admins can publish or schedule articles.')
+        if (!isAuto) {
+          setSaveError('Only editors and admins can publish or schedule articles.')
+        }
+        savingRef.current = false
         setSaving(false)
         return
       }
@@ -202,6 +286,7 @@ export default function ArticleEditor() {
 
     const now = Date.now()
     const completingReview =
+      !isAuto &&
       canPublish &&
       status === 'ready_for_review' &&
       (finalStatus === 'published' || finalStatus === 'scheduled' || finalStatus === 'draft')
@@ -212,7 +297,8 @@ export default function ArticleEditor() {
     const nextEditorName =
       completingReview && !editorName.trim() && reviewerName ? reviewerName : editorName.trim()
 
-    if (isEditing && id) {
+    // Manual saves create history entries; autosave does not (avoids flooding versions).
+    if (!isAuto && isEditing && id) {
       const editedBy = user?.email || user?.displayName || 'demo'
       await saveVersion({
         content: editor.getHTML(),
@@ -229,6 +315,13 @@ export default function ArticleEditor() {
 
     const preserveLiveStatus =
       !canPublish && (status === 'published' || status === 'scheduled')
+
+    const nextPublishedAt =
+      finalStatus === 'published'
+        ? status === 'published' && publishedAt
+          ? publishedAt
+          : now
+        : null
 
     const data: Omit<Article, 'id'> = {
       title: title.trim(),
@@ -249,32 +342,120 @@ export default function ArticleEditor() {
       status: finalStatus,
       featured,
       scheduledAt: scheduledTimestamp,
-      createdAt: now,
+      createdAt: createdAt ?? now,
       updatedAt: now,
-      publishedAt: finalStatus === 'published' ? now : null,
+      publishedAt: nextPublishedAt,
     }
 
     try {
+      let articleId = id
       if (isEditing && id) {
         const { createdAt: _, ...updateData } = data
         if (preserveLiveStatus) {
           const { publishedAt: _p, scheduledAt: _s, ...contentOnly } = updateData
           await updateArticle(id, contentOnly as Partial<Article>)
+        } else if (status === 'published' && finalStatus === 'published') {
+          const { publishedAt: _p, ...withoutRepublish } = updateData
+          await updateArticle(id, withoutRepublish as Partial<Article>)
         } else {
           await updateArticle(id, updateData as Partial<Article>)
         }
       } else {
-        await createArticle(data)
+        articleId = await createArticle(data)
+        setCreatedAt(data.createdAt)
       }
-      navigate('/admin')
+
+      if (articleId) {
+        await saveOverride(articleId, {
+          metaTitle: metaTitle.trim(),
+          metaDescription: metaDescription.trim(),
+          focusKeyphrase: focusKeyphrase.trim(),
+          noIndex: seoNoIndex,
+        })
+      }
+
+      ignoreChangesRef.current = true
+      setStatus(finalStatus)
+      setReviewedBy(nextReviewedBy)
+      setReviewedById(completingReview ? uid : reviewedById)
+      setReviewedAt(nextReviewedAt)
+      setEditorName(nextEditorName)
+      if (finalStatus === 'published') setPublishedAt(nextPublishedAt)
+      setDirty(false)
+      requestAnimationFrame(() => {
+        ignoreChangesRef.current = false
+      })
+
+      if (isAuto) {
+        setAutoSaveNote('Autosaved')
+      } else {
+        setSaveSuccess(
+          finalStatus === 'published'
+            ? 'Published. You can keep editing.'
+            : finalStatus === 'scheduled'
+              ? 'Scheduled. You can keep editing.'
+              : finalStatus === 'ready_for_review'
+                ? 'Saved — still in review.'
+                : 'Saved.',
+        )
+      }
+
+      if (!isEditing && articleId) {
+        navigate(`/admin/edit/${articleId}`, { replace: true })
+      } else if (!isAuto && isEditing && id) {
+        void fetchVersions()
+      }
     } catch (err) {
       console.error('Error saving article:', err)
       const message = err instanceof Error ? err.message : 'Failed to save article'
-      setSaveError(message)
+      if (isAuto) {
+        setAutoSaveNote('Autosave failed — use Save')
+      } else {
+        setSaveError(message)
+      }
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }
+
+  handleSaveRef.current = handleSave
+
+  useEffect(() => {
+    if (!dirty || loadingArticle || saving || !title.trim()) return
+    const timer = window.setTimeout(() => {
+      const nextStatus =
+        status === 'ready_for_review'
+          ? 'ready_for_review'
+          : status === 'published' || status === 'scheduled'
+            ? status
+            : 'draft'
+      void handleSaveRef.current(nextStatus, { auto: true })
+    }, 3000)
+    return () => window.clearTimeout(timer)
+  }, [
+    dirty,
+    loadingArticle,
+    saving,
+    title,
+    slug,
+    excerpt,
+    contentHtml,
+    category,
+    contentType,
+    tags,
+    author,
+    authorId,
+    editorName,
+    featuredImage,
+    featured,
+    scheduledAt,
+    focusKeyphrase,
+    metaTitle,
+    metaDescription,
+    seoNoIndex,
+    status,
+  ])
 
   const handleRestore = (version: { content: string; title: string; excerpt: string }) => {
     setTitle(version.title)
@@ -307,6 +488,9 @@ export default function ArticleEditor() {
           <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
             {isEditing ? 'Edit Article' : 'New Article'}
           </h1>
+          <span className="text-xs text-gray-400 hidden sm:inline">
+            {saving && dirty ? 'Saving…' : autoSaveNote ? autoSaveNote : dirty ? 'Unsaved changes' : isEditing ? 'All changes saved' : 'Autosaves after you add a title'}
+          </span>
         </div>
         <div className="flex flex-wrap items-center gap-2" data-tour="editor-actions">
           {isEditing && (
@@ -332,7 +516,9 @@ export default function ArticleEditor() {
           <button
             onClick={() =>
               handleSave(
-                canPublish && status === 'ready_for_review' ? 'ready_for_review' : 'draft',
+                status === 'ready_for_review'
+                  ? 'ready_for_review'
+                  : 'draft',
               )
             }
             disabled={saving}
@@ -341,7 +527,7 @@ export default function ArticleEditor() {
             <Save className="w-4 h-4" />
             {!canPublish && (status === 'published' || status === 'scheduled') ? (
               'Save'
-            ) : canPublish && status === 'ready_for_review' ? (
+            ) : status === 'ready_for_review' ? (
               'Save'
             ) : (
               <>
@@ -388,8 +574,8 @@ export default function ArticleEditor() {
           <ClipboardCheck className="w-4 h-4 mt-0.5 shrink-0" />
           <span>
             {canPublish
-              ? 'This article is ready for review. Edit as needed, then publish or schedule it — or return it to draft for the author.'
-              : 'Submitted for editor review. You can still update the draft; it appears under Ready for review on the dashboard.'}
+              ? 'This article is ready for review. Use Save to keep changes without leaving review, then publish, schedule, or return it to draft.'
+              : 'Submitted for editor review. Use Save to keep changes while it stays in review.'}
           </span>
         </div>
       )}
@@ -406,6 +592,12 @@ export default function ArticleEditor() {
       {saveError && (
         <div className="mb-4 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
           {saveError}
+        </div>
+      )}
+
+      {saveSuccess && (
+        <div className="mb-4 px-4 py-3 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-800">
+          {saveSuccess}
         </div>
       )}
 

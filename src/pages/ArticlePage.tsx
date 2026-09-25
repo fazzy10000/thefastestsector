@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, type ReactNode } from 'react'
 import { useParams, Link, useSearchParams, Navigate, useLocation } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
 import { AlertTriangle, Clock, Share2, Copy, ChevronRight } from 'lucide-react'
@@ -18,6 +18,8 @@ import ReadNext from '../components/ReadNext'
 import AdSlot from '../components/AdSlot'
 import LatestResults from '../components/LatestResults'
 import RaceCountdown from '../components/RaceCountdown'
+import ArticleEngagement, { ArticleLikeButton } from '../components/ArticleEngagement'
+import { getVisitorId } from '../lib/track'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import type { Article } from '../lib/types'
 import { displayAuthorName } from '../lib/formatAuthor'
@@ -39,20 +41,48 @@ function shareUrl(): string {
   return typeof window !== 'undefined' ? window.location.href : ''
 }
 
-function ShareButtons({ title }: { title: string }) {
+function ShareButtons({
+  title,
+  articleId,
+  likeSlot,
+}: {
+  title: string
+  articleId?: string
+  likeSlot?: ReactNode
+}) {
   const [copied, setCopied] = useState(false)
   const url = shareUrl()
   const encodedUrl = encodeURIComponent(url)
   const encodedTitle = encodeURIComponent(title)
 
+  const trackShare = (channel: 'x' | 'facebook' | 'whatsapp' | 'copy') => {
+    if (!articleId) return
+    const payload = JSON.stringify({
+      channel,
+      visitorId: getVisitorId(),
+    })
+    try {
+      fetch(`/api/articles/${articleId}/share`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {})
+    } catch {
+      // share tracking must never break the page
+    }
+  }
+
   const copyLink = async () => {
     await navigator.clipboard.writeText(url)
+    trackShare('copy')
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
   }
 
   return (
-    <div className="flex items-center gap-2 py-3 border-y border-gray-100 dark:border-white/10">
+    <div className="flex flex-wrap items-center gap-2 py-3 border-y border-gray-100 dark:border-white/10">
+      {likeSlot}
       <span className="text-xs font-bold uppercase tracking-wider text-text-secondary dark:text-white/50 flex items-center gap-1.5">
         <Share2 className="w-3.5 h-3.5" />
         Share
@@ -61,6 +91,7 @@ function ShareButtons({ title }: { title: string }) {
         href={`https://twitter.com/intent/tweet?url=${encodedUrl}&text=${encodedTitle}`}
         target="_blank"
         rel="noreferrer"
+        onClick={() => trackShare('x')}
         className="flex items-center gap-1.5 px-3 py-1.5 bg-black text-white text-xs font-bold rounded hover:bg-gray-800 transition-colors"
       >
         <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
@@ -72,6 +103,7 @@ function ShareButtons({ title }: { title: string }) {
         href={`https://facebook.com/sharer/sharer.php?u=${encodedUrl}`}
         target="_blank"
         rel="noreferrer"
+        onClick={() => trackShare('facebook')}
         className="px-3 py-1.5 bg-[#1877F2] text-white text-xs font-bold rounded hover:bg-[#166FE5] transition-colors"
       >
         Facebook
@@ -80,12 +112,13 @@ function ShareButtons({ title }: { title: string }) {
         href={`https://wa.me/?text=${encodedTitle}%20${encodedUrl}`}
         target="_blank"
         rel="noreferrer"
+        onClick={() => trackShare('whatsapp')}
         className="px-3 py-1.5 bg-[#25D366] text-white text-xs font-bold rounded hover:bg-[#1EBD59] transition-colors"
       >
         WhatsApp
       </a>
       <button
-        onClick={copyLink}
+        onClick={() => void copyLink()}
         className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 dark:bg-white/10 text-text-primary dark:text-white text-xs font-bold rounded hover:bg-gray-200 dark:hover:bg-white/20 transition-colors"
       >
         <Copy className="w-3 h-3" />
@@ -329,8 +362,17 @@ export default function ArticlePage() {
             </div>
           </div>
 
-          {/* Share buttons */}
-          <ShareButtons title={article.title} />
+          {/* Share + like */}
+          <ShareButtons
+            title={article.title}
+            articleId={article.status === 'published' && !isPreview ? article.id : undefined}
+            likeSlot={
+              <ArticleLikeButton
+                articleId={article.id}
+                enabled={article.status === 'published' && !isPreview}
+              />
+            }
+          />
 
           {/* Featured image */}
           {article.featuredImage && (
@@ -368,6 +410,12 @@ export default function ArticlePage() {
             editorId={article.editorId}
             editorName={article.editor}
           />
+
+          <ArticleEngagement
+            articleId={article.id}
+            enabled={article.status === 'published' && !isPreview}
+          />
+
           <ReadNext current={article} />
         </article>
 
