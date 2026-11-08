@@ -4,7 +4,8 @@ import { formatDistanceToNow } from 'date-fns'
 import { AlertTriangle, Clock, Share2, Copy, ChevronRight } from 'lucide-react'
 import { useArticles } from '../hooks/useArticles'
 import { useAuth } from '../hooks/useAuth'
-import { fetchF1Standings } from '../lib/standingsApi'
+import { fetchSeriesStandings } from '../lib/standingsApi'
+import { standingsPath } from '../lib/standingsLinks'
 import { useRaceSchedule } from '../hooks/useRaceSchedule'
 import { sortEventsChronologically } from '../data/raceSchedule2026'
 import { flagEmojiFromCountryCode } from '../lib/countryFlags'
@@ -19,10 +20,23 @@ import AdSlot from '../components/AdSlot'
 import LatestResults from '../components/LatestResults'
 import RaceCountdown from '../components/RaceCountdown'
 import ArticleEngagement, { ArticleLikeButton } from '../components/ArticleEngagement'
-import { getVisitorId } from '../lib/track'
+import { getVisitorId } from '../lib/visitorId'
+import { usePageviewGate } from '../lib/track'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import type { Article } from '../lib/types'
 import { displayAuthorName } from '../lib/formatAuthor'
+
+// Imported WordPress content has links like href="twitter.com", which browsers resolve
+// relative to the article URL (/formula-1/twitter.com) and land on a 404.
+const BARE_DOMAIN_HREF =
+  /href=(["'])(?![a-z][a-z0-9+.-]*:|[/#?.])((?:[a-z0-9-]+\.)+[a-z]{2,24}(?:[/?#][^"']*)?)\1/gi
+const FILE_EXTENSION = /\.(?:jpe?g|png|gif|webp|svg|pdf|html?|php)(?:[?#]|$)/i
+
+function absolutizeBareLinks(html: string): string {
+  return html.replace(BARE_DOMAIN_HREF, (match, quote: string, target: string) =>
+    FILE_EXTENSION.test(target) ? match : `href=${quote}https://${target}${quote}`,
+  )
+}
 
 interface StandingsRow {
   position: number
@@ -142,18 +156,31 @@ function SidebarSection({ title, children }: { title: string; children: React.Re
 function RelatedArticleCard({ article }: { article: Article }) {
   const timeAgo = safeTimeAgo(article.publishedAt ?? article.createdAt)
   return (
-    <Link to={articlePath(article)} className="flex gap-3 py-2.5 border-b border-gray-200 dark:border-white/10 last:border-0 group">
-      {article.featuredImage && (
-        <img src={article.featuredImage} alt={article.title} className="w-14 h-14 object-cover rounded flex-none" />
-      )}
-      <div className="min-w-0">
-        <span className={`${CATEGORY_COLORS[article.category]} text-white text-[10px] font-bold px-1.5 py-0.5 rounded mb-1 inline-block`}>
+    <Link
+      to={articlePath(article)}
+      className="group flex gap-3 py-3 border-b border-gray-100 dark:border-white/8 last:border-0"
+    >
+      <div className="relative w-16 h-16 rounded-lg overflow-hidden flex-none bg-gray-100 dark:bg-white/5">
+        {article.featuredImage ? (
+          <img
+            src={article.featuredImage}
+            alt={article.title}
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+        ) : null}
+      </div>
+      <div className="min-w-0 flex flex-col justify-center">
+        <span
+          className={`${CATEGORY_COLORS[article.category]} text-white text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mb-1 inline-block w-fit`}
+        >
           {CATEGORY_LABELS[article.category]}
         </span>
-        <p className="text-xs font-bold text-text-primary dark:text-white line-clamp-2 group-hover:text-primary transition-colors leading-snug">
+        <p className="text-xs font-bold text-text-primary dark:text-white line-clamp-2 group-hover:text-primary transition-colors leading-snug tracking-tight">
           {article.title}
         </p>
-        {timeAgo && <p className="text-[10px] text-text-secondary dark:text-white/50 mt-0.5">{timeAgo}</p>}
+        {timeAgo ? (
+          <p className="text-[10px] text-text-secondary dark:text-white/45 mt-0.5">{timeAgo}</p>
+        ) : null}
       </div>
     </Link>
   )
@@ -203,12 +230,7 @@ export default function ArticlePage() {
 
     async function loadStandings() {
       try {
-        if (ctx.standingsId !== 'formula-1') {
-          setStandingsDrivers([])
-          setStandingsConstructors([])
-          return
-        }
-        const data = await fetchF1Standings()
+        const data = await fetchSeriesStandings(ctx.standingsId)
         setStandingsDrivers(
           data.drivers.slice(0, 5).map((d) => ({
             position: d.position,
@@ -260,6 +282,18 @@ export default function ArticlePage() {
             .slice(0, 3)
         : [],
     [article, articles],
+  )
+
+  const contentHtml = useMemo(() => (article ? absolutizeBareLinks(article.content) : ''), [article])
+
+  usePageviewGate(
+    loading
+      ? 'loading'
+      : !article || isPreview
+        ? 'missing'
+        : location.pathname === articlePath(article)
+          ? 'found'
+          : 'loading',
   )
 
   if (loading) {
@@ -388,7 +422,7 @@ export default function ArticlePage() {
           {/* Article body */}
           <div
             className="article-content text-text-primary dark:text-white/90 text-lg leading-relaxed"
-            dangerouslySetInnerHTML={{ __html: article.content }}
+            dangerouslySetInnerHTML={{ __html: contentHtml }}
           />
 
           {/* Tags */}
@@ -500,12 +534,12 @@ export default function ArticlePage() {
                   ))
                 ) : (
                   <p className="text-[11px] text-text-secondary dark:text-white/50 py-2">
-                    No constructor standings for this series.
+                    No team standings for this series.
                   </p>
                 )
               )}
 
-              <Link to="/standings" className="block text-center text-[11px] font-bold uppercase tracking-wider text-primary hover:underline mt-3">
+              <Link to={standingsPath(seriesCtx.standingsId)} className="block text-center text-[11px] font-bold uppercase tracking-wider text-primary hover:underline mt-3">
                 Full Standings
               </Link>
             </SidebarSection>

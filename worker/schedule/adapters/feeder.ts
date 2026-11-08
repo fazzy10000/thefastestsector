@@ -204,17 +204,27 @@ export function parseFeederCalendarHtml(
     .sort((a, b) => b.length - a.length)
   const venueAlt = venueNames.map((v) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
 
-  const re = new RegExp(
+  // Results list: "ROUND 1 06 - 08 Mar Flag of Australia Melbourne …"
+  const dateFirst = new RegExp(
     `ROUND\\s+(\\d+)\\D{0,60}?(\\d{2})\\s*-\\s*(\\d{2})\\s+([A-Za-z]{3})\\D{0,80}?(${venueAlt})`,
     'gi',
   )
+  // Calendar strip, the only place upcoming rounds appear: "ROUND 13 Lusail 27 - 29 NOV"
+  const venueFirst = new RegExp(
+    `ROUND\\s+(\\d+)\\s+(${venueAlt})\\s+(\\d{2})\\s*-\\s*(\\d{2})\\s+([A-Za-z]{3})`,
+    'gi',
+  )
+  const matches = [
+    ...[...text.matchAll(dateFirst)].map((m) => ({ round: m[1], start: m[2], end: m[3], month: m[4], venue: m[5] })),
+    ...[...text.matchAll(venueFirst)].map((m) => ({ round: m[1], venue: m[2], start: m[3], end: m[4], month: m[5] })),
+  ]
 
-  for (const match of text.matchAll(re)) {
-    const round = Number(match[1])
-    const date = toIso(Number(match[2]), match[4], year)
-    const endDate = toIso(Number(match[3]), match[4], year)
+  for (const match of matches) {
+    const round = Number(match.round)
+    const date = toIso(Number(match.start), match.month, year)
+    const endDate = toIso(Number(match.end), match.month, year)
     if (!date || !endDate || !round || byRound.has(round)) continue
-    const meta = metaForVenue(match[5])
+    const meta = metaForVenue(match.venue)
     if (meta.countryCode === 'OTH') continue
     const label = series === 'f2' ? 'Formula 2' : 'Formula 3'
     byRound.set(round, {

@@ -8,7 +8,7 @@ import { useAuthors } from '../hooks/useAuthors'
 import { useArticles } from '../hooks/useArticles'
 import type { Author } from '../lib/types'
 import { displayAuthorName } from '../lib/formatAuthor'
-
+import { usePageviewGate } from '../lib/track'
 const PAGE_SIZE = 12
 
 export default function AuthorPage() {
@@ -35,6 +35,8 @@ export default function AuthorPage() {
       cancelled = true
     }
   }, [authorId, getAuthor, fetchArticles, authorsLoading, page])
+
+  usePageviewGate(loading ? 'loading' : !author && articles.length === 0 ? 'missing' : 'found')
 
   const setPage = (p: number) => {
     const next = new URLSearchParams(searchParams)

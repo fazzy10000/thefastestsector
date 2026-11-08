@@ -10,7 +10,7 @@
   "assets": {
     "not_found_handling": "single-page-application",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/media/*"]
+    "run_worker_first": ["/api/*", "/media/*", "/rss.xml"]
   },
   // Serves the Worker on the brand domain once the zone is on Cloudflare
   // and nameservers have been switched away from WordPress.com.
@@ -30,7 +30,10 @@
   ],
   "vars": {
     "R2_PUBLIC_URL": "https://pub-de50aef2f1cd4436bfc3bc131bd72420.r2.dev",
-    "NEWSLETTER_FROM": "The Fastest Sector <beth.t@example.com>"
+    "NEWSLETTER_FROM": "The Fastest Sector <noreply@thefastestsector.com>",
+    // GA4 property read by the admin stats page; the service account key is the
+    // GA_SERVICE_ACCOUNT_JSON secret (wrangler secret put GA_SERVICE_ACCOUNT_JSON).
+    "GA_PROPERTY_ID": "487144338"
   },
   "triggers": {
     "crons": ["0 6 * * 1"]

@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom'
 import { Home, ArrowLeft } from 'lucide-react'
+import { usePageviewGate } from '../lib/track'
 
 export default function NotFound() {
+  usePageviewGate('missing')
   return (
     <div className="min-h-[70vh] flex items-center justify-center px-4">
       <div className="text-center max-w-lg">

@@ -32,6 +32,8 @@ import AdsPage from './pages/admin/AdsPage'
 import NewsletterList from './pages/admin/NewsletterList'
 import NewsletterEditor from './pages/admin/NewsletterEditor'
 import InviteSignup from './pages/admin/InviteSignup'
+import ForgotPassword from './pages/admin/ForgotPassword'
+import ResetPassword from './pages/admin/ResetPassword'
 import NotFound from './pages/NotFound'
 import SectorSweep from './pages/SectorSweep'
 import InteractivePage from './pages/InteractivePage'
@@ -85,6 +87,8 @@ export default function App() {
         {/* Admin login & signup (no layout) */}
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin/signup" element={<InviteSignup />} />
+        <Route path="/admin/forgot" element={<ForgotPassword />} />
+        <Route path="/admin/reset" element={<ResetPassword />} />
 
         {/* Admin pages (protected) */}
         <Route

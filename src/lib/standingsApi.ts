@@ -1,10 +1,13 @@
+import type { StandingsSeriesId } from './standingsLinks'
+
 export interface DriverRow {
   position: number
   name: string
   team: string
   nationality: string
   points: number
-  wins: number
+  /** null when the series' official site doesn't publish wins */
+  wins: number | null
   code: string
 }
 
@@ -13,7 +16,7 @@ export interface ConstructorRow {
   name: string
   nationality: string
   points: number
-  wins: number
+  wins: number | null
 }
 
 export interface StandingsData {
@@ -66,6 +69,21 @@ export async function fetchF1Standings(): Promise<StandingsData> {
   }))
 
   return { season, round, drivers, constructors, fetchedAt: Date.now() }
+}
+
+/** F1 straight from Jolpica; every other series from the Worker, which reads the official sites. */
+export async function fetchSeriesStandings(series: StandingsSeriesId): Promise<StandingsData> {
+  if (series === 'formula-1') return fetchF1Standings()
+  const res = await fetch(`/api/standings?series=${encodeURIComponent(series)}`)
+  if (!res.ok) throw new Error(`Failed to fetch ${series} standings`)
+  const data = (await res.json()) as StandingsData
+  return {
+    season: data.season ?? '',
+    round: data.round ?? '',
+    drivers: data.drivers ?? [],
+    constructors: data.constructors ?? [],
+    fetchedAt: data.fetchedAt ?? Date.now(),
+  }
 }
 
 const TEAM_COLORS: Record<string, string> = {

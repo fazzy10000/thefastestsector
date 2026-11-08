@@ -10,7 +10,7 @@ import {
   verifyPassword,
 } from './auth'
 import { id, json, parseJson, parseJsonArray, parseJsonValue } from './http'
-import { sendViaResend } from '../src/lib/resendSend'
+import { sendViaResend, sendTransactionalEmail } from '../src/lib/resendSend'
 import { verifyUnsubscribeToken } from '../src/lib/unsubscribeToken'
 import { DEFAULT_SEO_SETTINGS, DEFAULT_SETTINGS } from '../src/lib/types'
 import { mergeSettings } from '../src/lib/mergeSettings'
@@ -18,6 +18,14 @@ import { normalizeCategory } from '../src/lib/normalizeCategory'
 import { isArticleCategory } from '../src/lib/articlePath'
 import { ensureScheduleTable, readScheduleSnapshot, syncSchedule } from './schedule/sync'
 import { sortEventsChronologically, withStatus } from './schedule/status'
+import { STANDINGS_SERIES, getSeriesStandings } from './standings'
+import type { StandingsSeries } from './standings/types'
+import {
+  ANALYTICS_TIME_ZONE,
+  DATA_CENTER_ASNS,
+  isKnownBotUserAgent,
+  normalizeSource,
+} from '../src/lib/analyticsRules'
 
 /** Extract article slug from public paths: /{category}/{slug} or legacy /article/{slug}. */
 function articleSlugFromPath(pagePath: string): string {
@@ -38,6 +46,58 @@ function articleSlugFromPath(pagePath: string): string {
     }
   }
   return ''
+}
+
+/** Old WordPress endpoints (oEmbed, feeds, tag archives, date archives) still requested by crawlers. */
+const LEGACY_WP_PATH = /^\/(wp-|xmlrpc|feed(\/|$)|tag\/|\d{4}\/\d{2}\/)|\.php(\/|$)|\/feed\/?$/i
+
+/**
+ * SQL condition excluding legacy WordPress paths and article URLs that match no article,
+ * so rows recorded before client-side 404 filtering don't count.
+ */
+function countableViewSql(alias = ''): string {
+  const p = alias ? `${alias}.` : ''
+  return `(${p}path NOT LIKE '/wp-%' AND ${p}path NOT LIKE '/xmlrpc%' AND ${p}path NOT LIKE '/tag/%'
+    AND ${p}path NOT LIKE '/feed%' AND ${p}path NOT LIKE '%/feed' AND ${p}path NOT LIKE '%/feed/'
+    AND ${p}path NOT LIKE '%.php%' AND ${p}path NOT GLOB '/[0-9][0-9][0-9][0-9]/[0-9][0-9]/*'
+    AND (${p}article_slug = '' OR ${p}article_slug IN (SELECT slug FROM articles)))`
+}
+const COUNTABLE = countableViewSql()
+const COUNTABLE_PV = countableViewSql('pv')
+
+/** Rows recorded before the hour column existed fall back to their UTC hour. */
+const HOUR_SQL = `COALESCE(hour, CAST(strftime('%H', created_at / 1000, 'unixepoch') AS INTEGER))`
+const USERS_SQL = `COUNT(DISTINCT NULLIF(visitor_id, ''))`
+const SESSIONS_SQL = `COUNT(DISTINCT NULLIF(session_id, ''))`
+
+const reportingClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: ANALYTICS_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** Calendar day and hour in the reporting time zone, as GA reports them. */
+function reportingDayHour(ts: number): { day: string; hour: number } {
+  const parts = Object.fromEntries(reportingClock.formatToParts(ts).map((p) => [p.type, p.value]))
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) }
+}
+
+/** Approximates GA's bot exclusion: known bot user agents, headerless clients, data-centre networks. */
+function isBotRequest(request: Request): boolean {
+  if (isKnownBotUserAgent(request.headers.get('User-Agent') || '')) return true
+  if (!request.headers.get('Accept-Language')) return true
+  const asn = (request as Request & { cf?: { asn?: number } }).cf?.asn
+  return typeof asn === 'number' && DATA_CENTER_ASNS.has(asn)
+}
+
+function deviceFromUserAgent(ua: string): string {
+  if (/iPad|Tablet/i.test(ua)) return 'tablet'
+  if (/Mobi|Android|iPhone/i.test(ua)) return 'mobile'
+  if (!ua) return ''
+  return 'desktop'
 }
 
 type ArticleRow = {
@@ -136,6 +196,61 @@ async function ensureArticleEditorColumns(env: Env) {
   }
 }
 
+let passwordResetsReady = false
+
+async function ensurePasswordResetsTable(env: Env) {
+  if (passwordResetsReady) return
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS password_resets (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    )`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_password_resets_email ON password_resets(email)`),
+  ])
+  passwordResetsReady = true
+}
+
+function passwordResetEmailHtml(resetUrl: string): string {
+  const safeUrl = resetUrl
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+  return `<!DOCTYPE html>
+<html>
+<body style="margin:0;padding:0;background:#0b0b0c;font-family:Inter,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b0b0c;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width:480px;background:#161618;border-radius:12px;padding:32px;border:1px solid #2a2a2e;">
+          <tr>
+            <td>
+              <p style="margin:0 0 8px;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#c8102e;font-weight:700;">The Fastest Sector</p>
+              <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#ffffff;">Reset your password</h1>
+              <p style="margin:0 0 24px;font-size:14px;line-height:1.6;color:#b3b3b8;">
+                We received a request to reset your admin password. Click the button below to choose a new one. This link expires in 1 hour.
+              </p>
+              <p style="margin:0 0 28px;">
+                <a href="${safeUrl}" style="display:inline-block;background:#c8102e;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 20px;border-radius:8px;">
+                  Reset password
+                </a>
+              </p>
+              <p style="margin:0;font-size:12px;line-height:1.5;color:#7a7a80;">
+                If you did not request this, you can ignore this email. Your password will stay the same.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`
+}
+
 let statsAdsTablesReady = false
 
 async function ensureStatsAdsTables(env: Env) {
@@ -147,9 +262,12 @@ async function ensureStatsAdsTables(env: Env) {
       article_slug TEXT NOT NULL DEFAULT '',
       referrer TEXT NOT NULL DEFAULT '',
       visitor_id TEXT NOT NULL DEFAULT '',
+      session_id TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT '',
       country TEXT NOT NULL DEFAULT '',
       device TEXT NOT NULL DEFAULT '',
       day TEXT NOT NULL,
+      hour INTEGER,
       created_at INTEGER NOT NULL
     )`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_page_views_day ON page_views(day)`),
@@ -219,15 +337,18 @@ async function ensureStatsAdsTables(env: Env) {
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_article_shares_article ON article_shares(article_id)`),
   ])
   // Columns added after the table first shipped — safe no-ops when they already exist
-  try {
-    await env.DB.prepare(`ALTER TABLE page_views ADD COLUMN country TEXT NOT NULL DEFAULT ''`).run()
-  } catch {
-    // column already exists
-  }
-  try {
-    await env.DB.prepare(`ALTER TABLE page_views ADD COLUMN device TEXT NOT NULL DEFAULT ''`).run()
-  } catch {
-    // column already exists
+  for (const column of [
+    `country TEXT NOT NULL DEFAULT ''`,
+    `device TEXT NOT NULL DEFAULT ''`,
+    `session_id TEXT NOT NULL DEFAULT ''`,
+    `source TEXT NOT NULL DEFAULT ''`,
+    `hour INTEGER`,
+  ]) {
+    try {
+      await env.DB.prepare(`ALTER TABLE page_views ADD COLUMN ${column}`).run()
+    } catch {
+      // column already exists
+    }
   }
   // No moderation queue — surface any leftover pending comments as approved
   try {
@@ -265,13 +386,6 @@ function mapComment(row: CommentRow, opts?: { includeEmail?: boolean }) {
     reviewedAt: row.reviewed_at,
     reviewedBy: row.reviewed_by,
   }
-}
-
-function deviceFromUserAgent(ua: string): string {
-  if (/iPad|Tablet/i.test(ua)) return 'tablet'
-  if (/Mobi|Android|iPhone/i.test(ua)) return 'mobile'
-  if (!ua) return ''
-  return 'desktop'
 }
 
 type AdRow = {
@@ -473,6 +587,24 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       })
     }
 
+    // --- Public championship standings for non-F1 series (F1 comes from Jolpica in the browser) ---
+    if (path === '/api/standings' && method === 'GET') {
+      const series = url.searchParams.get('series') as StandingsSeries | null
+      if (!series || !STANDINGS_SERIES.includes(series)) {
+        return json({ error: 'Unknown series' }, { status: 400 })
+      }
+      try {
+        const { data, stale } = await getSeriesStandings(env.DB, series)
+        return json(
+          { ...data, stale },
+          { headers: { 'Cache-Control': 'public, max-age=300' } },
+        )
+      } catch (err) {
+        console.error(`standings unavailable for ${series}`, err)
+        return json({ error: 'Standings are not available right now' }, { status: 502 })
+      }
+    }
+
     if (path === '/api/schedule/refresh' && method === 'POST') {
       const auth = await requireUser(request, env, 'manage_settings')
       if ('error' in auth) return auth.error
@@ -574,6 +706,144 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       )
     }
 
+    if (path === '/api/auth/forgot' && method === 'POST') {
+      await ensurePasswordResetsTable(env)
+      const body = await parseJson<{ email?: string }>(request)
+      const email = body?.email?.trim().toLowerCase() || ''
+      // Always return ok to avoid account enumeration
+      const okResponse = () => json({ ok: true })
+      if (!email) return okResponse()
+
+      const user = await env.DB.prepare(
+        'SELECT id, email FROM users WHERE email = ?',
+      )
+        .bind(email)
+        .first<{ id: string; email: string }>()
+      if (!user) return okResponse()
+
+      const apiKey = env.RESEND_API_KEY
+      if (!apiKey) {
+        return json(
+          {
+            error:
+              'Password reset email is not configured. Add RESEND_API_KEY secret: npx wrangler secret put RESEND_API_KEY',
+          },
+          { status: 503 },
+        )
+      }
+
+      const now = Date.now()
+      const tokenId = id()
+      const expiresAt = now + 60 * 60 * 1000
+      await env.DB.batch([
+        env.DB.prepare(
+          'UPDATE password_resets SET used = 1 WHERE email = ? AND used = 0',
+        ).bind(email),
+        env.DB.prepare(
+          `INSERT INTO password_resets (id, user_id, email, expires_at, used, created_at)
+           VALUES (?, ?, ?, ?, 0, ?)`,
+        ).bind(tokenId, user.id, email, expiresAt, now),
+      ])
+
+      const origin = url.origin.replace(/\/$/, '')
+      const resetUrl = `${origin}/admin/reset?token=${encodeURIComponent(tokenId)}`
+      const from = env.NEWSLETTER_FROM || 'The Fastest Sector <noreply@thefastestsector.com>'
+      const sent = await sendTransactionalEmail({
+        apiKey,
+        from,
+        to: email,
+        subject: 'Reset your The Fastest Sector password',
+        html: passwordResetEmailHtml(resetUrl),
+      })
+      if (!('ok' in sent && sent.ok)) {
+        return json(
+          { error: 'error' in sent ? sent.error : 'Failed to send reset email' },
+          { status: 'error' in sent ? sent.status : 502 },
+        )
+      }
+      return okResponse()
+    }
+
+    const resetTokenMatch = path.match(/^\/api\/auth\/reset\/([^/]+)$/)
+    if (resetTokenMatch && method === 'GET') {
+      await ensurePasswordResetsTable(env)
+      const tokenId = decodeURIComponent(resetTokenMatch[1])
+      const row = await env.DB.prepare(
+        'SELECT id, email, expires_at, used FROM password_resets WHERE id = ?',
+      )
+        .bind(tokenId)
+        .first<{ id: string; email: string; expires_at: number; used: number }>()
+      if (!row || row.used || row.expires_at < Date.now()) {
+        return json({ error: 'Invalid or expired reset link' }, { status: 404 })
+      }
+      return json({ email: row.email })
+    }
+
+    if (path === '/api/auth/reset' && method === 'POST') {
+      await ensurePasswordResetsTable(env)
+      const body = await parseJson<{ token?: string; password?: string }>(request)
+      const tokenId = body?.token?.trim() || ''
+      const password = body?.password || ''
+      if (!tokenId || !password) {
+        return json({ error: 'Token and password required' }, { status: 400 })
+      }
+      if (password.length < 6) {
+        return json({ error: 'Password must be at least 6 characters' }, { status: 400 })
+      }
+      if (!env.SESSION_SECRET) {
+        return json({ error: 'SESSION_SECRET is not configured on the Worker' }, { status: 503 })
+      }
+
+      const row = await env.DB.prepare(
+        `SELECT id, user_id, email, expires_at, used FROM password_resets WHERE id = ?`,
+      )
+        .bind(tokenId)
+        .first<{ id: string; user_id: string; email: string; expires_at: number; used: number }>()
+      if (!row || row.used || row.expires_at < Date.now()) {
+        return json({ error: 'Invalid or expired reset link' }, { status: 400 })
+      }
+
+      const user = await env.DB.prepare(
+        'SELECT id, email, display_name, role FROM users WHERE id = ?',
+      )
+        .bind(row.user_id)
+        .first<{ id: string; email: string; display_name: string; role: UserRole }>()
+      if (!user) {
+        return json({ error: 'Account not found' }, { status: 404 })
+      }
+
+      const passwordHash = await hashPassword(password)
+      await env.DB.batch([
+        env.DB.prepare('UPDATE users SET password_hash = ? WHERE id = ?').bind(
+          passwordHash,
+          user.id,
+        ),
+        env.DB.prepare('UPDATE password_resets SET used = 1 WHERE id = ?').bind(tokenId),
+        env.DB.prepare(
+          'UPDATE password_resets SET used = 1 WHERE email = ? AND used = 0',
+        ).bind(row.email),
+      ])
+
+      const sessionUser: SessionUser = {
+        id: user.id,
+        email: user.email,
+        displayName: user.display_name,
+        role: user.role,
+      }
+      const sessionToken = await createSessionToken(sessionUser, env.SESSION_SECRET)
+      return json(
+        {
+          user: {
+            uid: sessionUser.id,
+            email: sessionUser.email,
+            displayName: sessionUser.displayName,
+            role: sessionUser.role,
+          },
+        },
+        { headers: { 'Set-Cookie': sessionCookie(sessionToken, secure) } },
+      )
+    }
+
     // --- Upload ---
     if (path === '/api/upload' && method === 'POST') {
       const auth = await requireUser(request, env, 'manage_media')
@@ -604,7 +874,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     if (path === '/api/newsletter/status' && method === 'GET') {
       return json({
         configured: Boolean(env.RESEND_API_KEY),
-        from: env.NEWSLETTER_FROM || 'The Fastest Sector <beth.t@example.com>',
+        from: env.NEWSLETTER_FROM || 'The Fastest Sector <noreply@thefastestsector.com>',
       })
     }
 
@@ -629,7 +899,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       }>(request)
       const result = await sendViaResend({
         apiKey,
-        from: env.NEWSLETTER_FROM || 'The Fastest Sector <beth.t@example.com>',
+        from: env.NEWSLETTER_FROM || 'The Fastest Sector <noreply@thefastestsector.com>',
         subject: body?.subject ?? '',
         html: body?.html ?? '',
         previewText: body?.previewText,
@@ -772,42 +1042,45 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       return json({ ok: true })
     }
 
-    // --- Analytics tracking (public) ---
+    // --- Analytics tracking (public), counted the way Google Analytics counts ---
     if (path === '/api/track' && method === 'POST') {
       await ensureStatsAdsTables(env)
-      const body = await parseJson<{ path?: string; referrer?: string; visitorId?: string }>(request)
+      const body = await parseJson<{
+        path?: string
+        visitorId?: string
+        sessionId?: string
+        source?: string
+      }>(request)
       const pagePath = (body?.path || '').slice(0, 500)
-      if (!pagePath || !pagePath.startsWith('/') || pagePath.startsWith('/admin')) {
+      if (
+        !pagePath ||
+        !pagePath.startsWith('/') ||
+        pagePath.startsWith('/admin') ||
+        LEGACY_WP_PATH.test(pagePath) ||
+        isBotRequest(request)
+      ) {
         return json({ ok: true })
       }
-      const articleSlug = articleSlugFromPath(pagePath)
-      let referrerHost = ''
-      try {
-        if (body?.referrer) {
-          const ref = new URL(body.referrer)
-          if (ref.hostname !== url.hostname) referrerHost = ref.hostname
-        }
-      } catch {
-        // ignore invalid referrer
-      }
       const now = Date.now()
-      const day = new Date(now).toISOString().slice(0, 10)
+      const { day, hour } = reportingDayHour(now)
       const cf = (request as Request & { cf?: { country?: string } }).cf
       const country = typeof cf?.country === 'string' ? cf.country.toUpperCase().slice(0, 2) : ''
-      const device = deviceFromUserAgent(request.headers.get('User-Agent') || '')
       await env.DB.prepare(
-        `INSERT INTO page_views (id, path, article_slug, referrer, visitor_id, country, device, day, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO page_views
+           (id, path, article_slug, referrer, visitor_id, session_id, source, country, device, day, hour, created_at)
+         VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           id(),
           pagePath,
-          articleSlug,
-          referrerHost,
+          articleSlugFromPath(pagePath),
           String(body?.visitorId || '').slice(0, 64),
+          String(body?.sessionId || '').slice(0, 64),
+          normalizeSource(String(body?.source || '').slice(0, 200)),
           country,
-          device,
+          deviceFromUserAgent(request.headers.get('User-Agent') || ''),
           day,
+          hour,
           now,
         )
         .run()
@@ -822,75 +1095,85 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       const days = Math.min(Math.max(Number(url.searchParams.get('days') || '30'), 1), 365)
       const since = Date.now() - days * 86_400_000
       const prevSince = since - days * 86_400_000
-      const [daily, topPages, referrers, totals, prevTotals, countries, devices, byWeekday, byHour] =
+      const [daily, topPages, sources, totals, prevTotals, countries, devices, byWeekday, byHour] =
         await Promise.all([
-        env.DB.prepare(
-          `SELECT day, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
-           FROM page_views WHERE created_at >= ? GROUP BY day ORDER BY day ASC`,
-        )
-          .bind(since)
-          .all<{ day: string; views: number; visitors: number }>(),
-        env.DB.prepare(
-          `SELECT pv.path, pv.article_slug, COUNT(*) AS views, a.title
-           FROM page_views pv
-           LEFT JOIN articles a ON a.slug = pv.article_slug AND pv.article_slug != ''
-           WHERE pv.created_at >= ?
-           GROUP BY pv.path ORDER BY views DESC LIMIT 15`,
-        )
-          .bind(since)
-          .all<{ path: string; article_slug: string; views: number; title: string | null }>(),
-        env.DB.prepare(
-          `SELECT referrer, COUNT(*) AS views FROM page_views
-           WHERE created_at >= ? AND referrer != ''
-           GROUP BY referrer ORDER BY views DESC LIMIT 10`,
-        )
-          .bind(since)
-          .all<{ referrer: string; views: number }>(),
-        env.DB.prepare(
-          `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
-           FROM page_views WHERE created_at >= ?`,
-        )
-          .bind(since)
-          .first<{ views: number; visitors: number }>(),
-        env.DB.prepare(
-          `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
-           FROM page_views WHERE created_at >= ? AND created_at < ?`,
-        )
-          .bind(prevSince, since)
-          .first<{ views: number; visitors: number }>(),
-        env.DB.prepare(
-          `SELECT country, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
-           FROM page_views WHERE created_at >= ? AND country != ''
-           GROUP BY country ORDER BY views DESC LIMIT 12`,
-        )
-          .bind(since)
-          .all<{ country: string; views: number; visitors: number }>(),
-        env.DB.prepare(
-          `SELECT device, COUNT(*) AS views FROM page_views
-           WHERE created_at >= ? AND device != ''
-           GROUP BY device ORDER BY views DESC`,
-        )
-          .bind(since)
-          .all<{ device: string; views: number }>(),
-        env.DB.prepare(
-          `SELECT CAST(strftime('%w', created_at / 1000, 'unixepoch') AS INTEGER) AS weekday,
-                  COUNT(*) AS views
-           FROM page_views WHERE created_at >= ? GROUP BY weekday ORDER BY weekday`,
-        )
-          .bind(since)
-          .all<{ weekday: number; views: number }>(),
-        env.DB.prepare(
-          `SELECT CAST(strftime('%H', created_at / 1000, 'unixepoch') AS INTEGER) AS hour,
-                  COUNT(*) AS views
-           FROM page_views WHERE created_at >= ? GROUP BY hour ORDER BY hour`,
-        )
-          .bind(since)
-          .all<{ hour: number; views: number }>(),
-      ])
+          env.DB.prepare(
+            `SELECT day, COUNT(*) AS views, ${USERS_SQL} AS visitors
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ? GROUP BY day ORDER BY day ASC`,
+          )
+            .bind(since)
+            .all<{ day: string; views: number; visitors: number }>(),
+          env.DB.prepare(
+            `SELECT pv.path, pv.article_slug, COUNT(*) AS views, a.title
+             FROM page_views pv
+             LEFT JOIN articles a ON a.slug = pv.article_slug AND pv.article_slug != ''
+             WHERE ${COUNTABLE_PV} AND pv.created_at >= ?
+             GROUP BY pv.path ORDER BY views DESC LIMIT 15`,
+          )
+            .bind(since)
+            .all<{ path: string; article_slug: string; views: number; title: string | null }>(),
+          // Older rows only have a referrer host; newer rows carry the GA-style session source.
+          env.DB.prepare(
+            `SELECT COALESCE(NULLIF(source, ''), referrer) AS source, COUNT(*) AS views,
+                    ${SESSIONS_SQL} AS sessions
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ?
+             GROUP BY COALESCE(NULLIF(source, ''), referrer)`,
+          )
+            .bind(since)
+            .all<{ source: string; views: number; sessions: number }>(),
+          env.DB.prepare(
+            `SELECT COUNT(*) AS views, ${USERS_SQL} AS visitors, ${SESSIONS_SQL} AS sessions
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ?`,
+          )
+            .bind(since)
+            .first<{ views: number; visitors: number; sessions: number }>(),
+          env.DB.prepare(
+            `SELECT COUNT(*) AS views, ${USERS_SQL} AS visitors, ${SESSIONS_SQL} AS sessions
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ? AND created_at < ?`,
+          )
+            .bind(prevSince, since)
+            .first<{ views: number; visitors: number; sessions: number }>(),
+          env.DB.prepare(
+            `SELECT country, COUNT(*) AS views, ${USERS_SQL} AS visitors
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ? AND country != ''
+             GROUP BY country ORDER BY views DESC LIMIT 12`,
+          )
+            .bind(since)
+            .all<{ country: string; views: number; visitors: number }>(),
+          env.DB.prepare(
+            `SELECT device, COUNT(*) AS views FROM page_views
+             WHERE ${COUNTABLE} AND created_at >= ? AND device != ''
+             GROUP BY device ORDER BY views DESC`,
+          )
+            .bind(since)
+            .all<{ device: string; views: number }>(),
+          env.DB.prepare(
+            `SELECT CAST(strftime('%w', day) AS INTEGER) AS weekday, COUNT(*) AS views
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ? GROUP BY weekday ORDER BY weekday`,
+          )
+            .bind(since)
+            .all<{ weekday: number; views: number }>(),
+          env.DB.prepare(
+            `SELECT ${HOUR_SQL} AS hour, COUNT(*) AS views
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ? GROUP BY 1 ORDER BY 1`,
+          )
+            .bind(since)
+            .all<{ hour: number; views: number }>(),
+        ])
+      const bySource = new Map<string, number>()
+      for (const row of sources.results || []) {
+        const name = normalizeSource(row.source || '')
+        if (name !== '(direct)') bySource.set(name, (bySource.get(name) || 0) + row.views)
+      }
+      const totalsOf = (t: { views: number; visitors: number; sessions: number } | null) => ({
+        views: t?.views || 0,
+        visitors: t?.visitors || 0,
+        sessions: t?.sessions || 0,
+      })
       return json({
         days,
-        totals: { views: totals?.views || 0, visitors: totals?.visitors || 0 },
-        prevTotals: { views: prevTotals?.views || 0, visitors: prevTotals?.visitors || 0 },
+        totals: totalsOf(totals),
+        prevTotals: totalsOf(prevTotals),
         daily: daily.results || [],
         topPages: (topPages.results || []).map((p) => ({
           path: p.path,
@@ -898,7 +1181,10 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
           title: p.title || '',
           views: p.views,
         })),
-        referrers: referrers.results || [],
+        referrers: [...bySource.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 10)
+          .map(([referrer, views]) => ({ referrer, views })),
         countries: countries.results || [],
         devices: devices.results || [],
         byWeekday: byWeekday.results || [],
@@ -915,75 +1201,51 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         daysRaw === null || daysRaw === '' || daysRaw === 'all'
           ? null
           : Math.min(Math.max(Number(daysRaw) || 0, 1), 365)
-      const since = days ? Date.now() - days * 86_400_000 : null
+      // "All time" is a since-epoch window so every query shares one shape.
+      const since = days ? Date.now() - days * 86_400_000 : 0
       const monthLimit = days ? Math.max(1, Math.ceil(days / 30)) : 12
 
-      const totalsStmt = since
-        ? env.DB.prepare(
-            `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors
-             FROM page_views WHERE created_at >= ?`,
-          ).bind(since)
-        : env.DB.prepare(
-            `SELECT COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS visitors FROM page_views`,
+      const [allTime, bestDay, byCategory, byAuthor, monthly, subscribers, firstView] =
+        await Promise.all([
+          env.DB.prepare(
+            `SELECT COUNT(*) AS views, ${USERS_SQL} AS visitors
+             FROM page_views WHERE ${COUNTABLE} AND created_at >= ?`,
           )
-      const bestDayStmt = since
-        ? env.DB.prepare(
+            .bind(since)
+            .first<{ views: number; visitors: number }>(),
+          env.DB.prepare(
             `SELECT day, COUNT(*) AS views FROM page_views
-             WHERE created_at >= ? GROUP BY day ORDER BY views DESC LIMIT 1`,
-          ).bind(since)
-        : env.DB.prepare(
-            `SELECT day, COUNT(*) AS views FROM page_views GROUP BY day ORDER BY views DESC LIMIT 1`,
+             WHERE ${COUNTABLE} AND created_at >= ? GROUP BY day ORDER BY views DESC LIMIT 1`,
           )
-      const byCategoryStmt = since
-        ? env.DB.prepare(
+            .bind(since)
+            .first<{ day: string; views: number }>(),
+          env.DB.prepare(
             `SELECT a.category, COUNT(*) AS views FROM page_views pv
              JOIN articles a ON a.slug = pv.article_slug
              WHERE pv.article_slug != '' AND pv.created_at >= ?
              GROUP BY a.category ORDER BY views DESC`,
-          ).bind(since)
-        : env.DB.prepare(
-            `SELECT a.category, COUNT(*) AS views FROM page_views pv
-             JOIN articles a ON a.slug = pv.article_slug
-             WHERE pv.article_slug != '' GROUP BY a.category ORDER BY views DESC`,
           )
-      const byAuthorStmt = since
-        ? env.DB.prepare(
+            .bind(since)
+            .all<{ category: string; views: number }>(),
+          env.DB.prepare(
             `SELECT a.author, COUNT(*) AS views FROM page_views pv
              JOIN articles a ON a.slug = pv.article_slug
              WHERE pv.article_slug != '' AND a.author != '' AND pv.created_at >= ?
              GROUP BY a.author ORDER BY views DESC LIMIT 10`,
-          ).bind(since)
-        : env.DB.prepare(
-            `SELECT a.author, COUNT(*) AS views FROM page_views pv
-             JOIN articles a ON a.slug = pv.article_slug
-             WHERE pv.article_slug != '' AND a.author != ''
-             GROUP BY a.author ORDER BY views DESC LIMIT 10`,
           )
-      const monthlyStmt = since
-        ? env.DB.prepare(
+            .bind(since)
+            .all<{ author: string; views: number }>(),
+          env.DB.prepare(
             `SELECT strftime('%Y-%m', published_at / 1000, 'unixepoch') AS month, COUNT(*) AS posts
              FROM articles
              WHERE status = 'published' AND published_at IS NOT NULL AND published_at >= ?
              GROUP BY month ORDER BY month DESC LIMIT ?`,
-          ).bind(since, monthLimit)
-        : env.DB.prepare(
-            `SELECT strftime('%Y-%m', published_at / 1000, 'unixepoch') AS month, COUNT(*) AS posts
-             FROM articles WHERE status = 'published' AND published_at IS NOT NULL
-             GROUP BY month ORDER BY month DESC LIMIT ?`,
-          ).bind(monthLimit)
-
-      const [allTime, bestDay, byCategory, byAuthor, monthly, subscribers, firstView] =
-        await Promise.all([
-          totalsStmt.first<{ views: number; visitors: number }>(),
-          bestDayStmt.first<{ day: string; views: number }>(),
-          byCategoryStmt.all<{ category: string; views: number }>(),
-          byAuthorStmt.all<{ author: string; views: number }>(),
-          monthlyStmt.all<{ month: string; posts: number }>(),
+          )
+            .bind(since, monthLimit)
+            .all<{ month: string; posts: number }>(),
           env.DB.prepare(
             `SELECT COUNT(*) AS count FROM newsletter_subscribers WHERE status != 'unsubscribed'`,
-          ).first<{
-            count: number
-          }>(),
+          ).first<{ count: number }>(),
           env.DB.prepare(`SELECT MIN(created_at) AS first FROM page_views`).first<{
             first: number | null
           }>(),

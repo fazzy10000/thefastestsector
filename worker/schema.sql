@@ -181,11 +181,14 @@ CREATE TABLE IF NOT EXISTS page_views (
   id TEXT PRIMARY KEY,
   path TEXT NOT NULL,
   article_slug TEXT NOT NULL DEFAULT '',
-  referrer TEXT NOT NULL DEFAULT '',
-  visitor_id TEXT NOT NULL DEFAULT '',
+  referrer TEXT NOT NULL DEFAULT '',     -- legacy rows only; newer rows use source
+  visitor_id TEXT NOT NULL DEFAULT '',   -- GA-style client ID (one per browser)
+  session_id TEXT NOT NULL DEFAULT '',   -- ends after 30 minutes of inactivity
+  source TEXT NOT NULL DEFAULT '',       -- session source: utm_source, referrer host, or (direct)
   country TEXT NOT NULL DEFAULT '',
   device TEXT NOT NULL DEFAULT '',
-  day TEXT NOT NULL,
+  day TEXT NOT NULL,                     -- Europe/Dublin calendar day (UTC for legacy rows)
+  hour INTEGER,                          -- Europe/Dublin hour; NULL for legacy rows
   created_at INTEGER NOT NULL
 );
 
@@ -263,3 +266,14 @@ CREATE TABLE IF NOT EXISTS schedule_snapshot (
   sources_json TEXT NOT NULL DEFAULT '{}',
   synced_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS password_resets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_password_resets_email ON password_resets(email);

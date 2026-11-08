@@ -8,7 +8,7 @@ import { api } from '../lib/api'
 import { useArticles } from '../hooks/useArticles'
 import type { TeamPageMember } from '../lib/types'
 import { displayAuthorName } from '../lib/formatAuthor'
-
+import { usePageviewGate } from '../lib/track'
 const PAGE_SIZE = 12
 
 export default function TeamMemberPage() {
@@ -65,6 +65,8 @@ export default function TeamMemberPage() {
       cancelled = true
     }
   }, [memberId, fetchArticles, page])
+
+  usePageviewGate(loading ? 'loading' : notFound || !member ? 'missing' : 'found')
 
   const setPage = (p: number) => {
     const next = new URLSearchParams(searchParams)

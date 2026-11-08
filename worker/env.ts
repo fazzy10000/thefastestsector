@@ -10,6 +10,9 @@ export interface Env {
   NEWSLETTER_FROM?: string
   NEWSLETTER_ALLOW_DEMO_SEND?: string
   NEWSLETTER_DEV_KEY?: string
+  GA_PROPERTY_ID?: string
+  /** Service account key JSON with Viewer access on the GA4 property. */
+  GA_SERVICE_ACCOUNT_JSON?: string
 }
 
 export interface SessionUser {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import { Heart, MessageSquare } from 'lucide-react'
 import { api, ApiError } from '../lib/api'
-import { getVisitorId } from '../lib/track'
+import { getVisitorId } from '../lib/visitorId'
 
 type PublicComment = {
   id: string

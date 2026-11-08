@@ -113,7 +113,7 @@ function seoTourSteps(role: UserRole): TourStep[] {
       route: '/admin/stats',
       target: 'stats-header',
       title: 'Three tabs of data',
-      body: 'Traffic covers up to the last year (7 / 30 / 90 days or 1 year). Insights is the longer view — last year by default, or 90 days / all time — plus subscribers. That’s private counting; nothing goes to Google Analytics from here.',
+      body: 'Traffic covers up to the last year (7 / 30 / 90 days or 1 year). Insights is the longer view — last year by default, or 90 days / all time — plus subscribers. It’s the site’s own counting, done the way Google Analytics counts (bots excluded, 30-minute sessions).',
     },
     {
       id: 'nav-new-article',

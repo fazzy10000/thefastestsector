@@ -27,7 +27,8 @@ const PAGE_SIZE = 20
 
 type ArticleFilter = 'all' | 'published' | 'draft' | 'ready_for_review' | 'scheduled'
 
-type ArticleStat = { views: number; likes: number; comments: number; shares: number }
+/** views is null when Google Analytics is unavailable. */
+type ArticleStat = { views: number | null; likes: number; comments: number; shares: number }
 
 const FILTER_TABS: { id: ArticleFilter; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -88,7 +89,7 @@ export default function Dashboard() {
   useEffect(() => {
     let cancelled = false
     api<{
-      articles: { id: string; views: number; likes: number; comments: number; shares: number }[]
+      articles: { id: string; views: number | null; likes: number; comments: number; shares: number }[]
     }>('/api/stats/articles?limit=200')
       .then((d) => {
         if (cancelled) return
@@ -334,7 +335,7 @@ export default function Dashboard() {
                       <div className="flex items-center justify-end gap-3 text-[11px] text-gray-500 tabular-nums">
                         <span className="inline-flex items-center gap-1" title="Views">
                           <Eye className="w-3 h-3" />
-                          {stats.views}
+                          {stats.views ?? '—'}
                         </span>
                         <span className="inline-flex items-center gap-1" title="Likes">
                           <Heart className="w-3 h-3" />

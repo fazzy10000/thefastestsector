@@ -2,6 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- Google tag (gtag.js). SPA route changes are recorded by GA4 enhanced measurement (browser history events). -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-K1RZPSKCHQ"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+      gtag('config', 'G-K1RZPSKCHQ');
+    </script>
     <link rel="icon" type="image/png" href="/tfs-logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -19,6 +27,7 @@
     <meta name="twitter:title" content="The Fastest Sector" />
     <meta name="twitter:description" content="Home of quick, quirky and reliable motorsport content." />
     <meta name="theme-color" content="#c8102e" />
+    <link rel="alternate" type="application/rss+xml" title="The Fastest Sector" href="https://thefastestsector.com/rss.xml" />
   </head>
   <body>
     <div id="root"></div>

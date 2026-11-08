@@ -1,5 +1,6 @@
 import { handleApi } from './api'
 import type { Env } from './env'
+import { handleRss } from './rss'
 import { syncSchedule } from './schedule/sync'
 
 const RESERVED_SLUGS = new Set([
@@ -32,6 +33,7 @@ const RESERVED_SLUGS = new Set([
   'icons.svg',
   'robots.txt',
   'sitemap.xml',
+  'rss.xml',
 ])
 
 const ARTICLE_CATEGORIES = new Set([
@@ -139,6 +141,17 @@ export default {
 
     const apiResponse = await handleApi(request, env, url)
     if (apiResponse) return apiResponse
+
+    if (
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      (url.pathname === '/rss.xml' || url.pathname === '/rss.xml/')
+    ) {
+      const feed = await handleRss(env)
+      if (request.method === 'HEAD') {
+        return new Response(null, { status: feed.status, headers: feed.headers })
+      }
+      return feed
+    }
 
     if (request.method === 'GET' || request.method === 'HEAD') {
       const target = await resolveLegacyRedirect(url.pathname, env)

@@ -29,13 +29,15 @@ function explainResendError(status: number, message: string, from: string): stri
   const fromLower = from.toLowerCase()
   const usingTestSender = fromLower.includes('@resend.dev')
   const looksLikePlaceholder =
-    /example\.com is not verified/i.test(message) || /domain example\.com/i.test(message)
+    /example\.com/i.test(message) ||
+    /domain .* is not verified/i.test(message) ||
+    /not verified/i.test(message) && /example\./i.test(fromLower)
 
   if (usingTestSender || looksLikePlaceholder) {
     return (
-      'Resend’s test sender (beth.t@example.com) can only deliver to the email on your Resend account, or to delivered@resend.dev. ' +
-      'Open resend.com/settings and use that exact address in Live send test. ' +
-      'Subscriber sends need a verified domain (thefastestsector.com) — that requires DNS you do not have yet.'
+      'Resend could not send from the current From address. ' +
+      'The test sender (onboarding@resend.dev) can only deliver to the email on your Resend account. ' +
+      'For team resets to any inbox, verify thefastestsector.com at https://resend.com/domains and set NEWSLETTER_FROM to an address on that domain (e.g. noreply@thefastestsector.com), then redeploy.'
     )
   }
 
@@ -172,4 +174,38 @@ export async function sendViaResend(input: {
   }
 
   return { sent }
+}
+
+/** One-off transactional email (no newsletter unsubscribe chrome). */
+export async function sendTransactionalEmail(input: {
+  apiKey: string
+  from: string
+  to: string
+  subject: string
+  html: string
+}): Promise<{ ok: true } | { error: string; status: number }> {
+  const to = String(input.to || '')
+    .trim()
+    .toLowerCase()
+  const subject = input.subject.trim()
+  const html = input.html.trim()
+  const from = normalizeFromAddress(input.from)
+
+  if (!EMAIL_RE.test(to)) {
+    return { error: 'Invalid recipient email', status: 400 }
+  }
+  if (!subject || !html) {
+    return { error: 'Subject and body are required', status: 400 }
+  }
+
+  const result = await postResend(input.apiKey, '/emails', {
+    from,
+    to: [to],
+    subject,
+    html,
+  })
+  if (!result.ok) {
+    return { error: explainResendError(result.status, result.message, from), status: 502 }
+  }
+  return { ok: true }
 }

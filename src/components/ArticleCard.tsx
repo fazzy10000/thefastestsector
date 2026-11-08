@@ -4,7 +4,6 @@ import type { Article } from '../lib/types'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import { articlePath } from '../lib/articlePath'
 import { displayAuthorName } from '../lib/formatAuthor'
-import { Clock, User } from 'lucide-react'
 
 interface ArticleCardProps {
   article: Article
@@ -20,44 +19,77 @@ function safeTimeAgo(ts: number | null | undefined): string {
   }
 }
 
+function CategoryBadge({
+  category,
+  size = 'sm',
+}: {
+  category: Article['category']
+  size?: 'sm' | 'md'
+}) {
+  return (
+    <span
+      className={`${CATEGORY_COLORS[category]} text-white font-bold uppercase tracking-wider rounded ${
+        size === 'md' ? 'text-[11px] px-2.5 py-1' : 'text-[10px] px-2 py-0.5'
+      }`}
+    >
+      {CATEGORY_LABELS[category]}
+    </span>
+  )
+}
+
+function MetaRow({
+  author,
+  timeAgo,
+  light = false,
+}: {
+  author: string
+  timeAgo: string
+  light?: boolean
+}) {
+  if (!author && !timeAgo) return null
+  return (
+    <div
+      className={`flex items-center gap-2 text-[11px] ${
+        light ? 'text-white/65' : 'text-text-secondary dark:text-white/45'
+      }`}
+    >
+      {author ? <span className="font-medium truncate">{author}</span> : null}
+      {author && timeAgo ? <span className={light ? 'text-white/35' : 'opacity-40'}>·</span> : null}
+      {timeAgo ? <span className="shrink-0">{timeAgo}</span> : null}
+    </div>
+  )
+}
+
 export default function ArticleCard({ article, variant = 'default' }: ArticleCardProps) {
   const timeAgo = safeTimeAgo(article.publishedAt ?? article.createdAt)
   const href = articlePath(article)
   const authorLabel = displayAuthorName(article.author)
+  const imageSrc = article.featuredImage || '/placeholder.jpg'
 
   if (variant === 'hero') {
     return (
-      <Link to={href} className="group block relative rounded-xl overflow-hidden">
-        <div className="aspect-[16/10] md:aspect-[16/9]">
+      <Link to={href} className="group block relative overflow-hidden rounded-2xl">
+        <div className="aspect-[16/10] md:aspect-[21/9]">
           <img
-            src={article.featuredImage || '/placeholder.jpg'}
+            src={imageSrc}
             alt={article.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
           />
         </div>
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
-        <div className="absolute bottom-0 left-0 right-0 p-6">
-          <div className="flex items-center gap-2 mb-3">
-            <span
-              className={`${CATEGORY_COLORS[article.category]} text-white text-xs font-semibold px-2.5 py-1 rounded`}
-            >
-              {CATEGORY_LABELS[article.category]}
-            </span>
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/50 to-black/10" />
+        <div className="absolute inset-x-0 bottom-0 p-5 md:p-8">
+          <div className="mb-3">
+            <CategoryBadge category={article.category} size="md" />
           </div>
-          <h2 className="text-white text-2xl md:text-3xl font-bold leading-tight mb-2 group-hover:text-primary transition-colors">
+          <h2 className="text-white text-2xl md:text-4xl font-black leading-[1.1] tracking-tight mb-3 max-w-3xl group-hover:text-primary transition-colors">
             {article.title}
           </h2>
-          <p className="text-white/70 text-sm line-clamp-2 mb-3 hidden md:block">{article.excerpt}</p>
-          <div className="flex items-center gap-4 text-white/60 text-xs">
-            <span className="flex items-center gap-1">
-              <User className="w-3.5 h-3.5" />
-              {authorLabel}
-            </span>
-            <span className="flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" />
-              {timeAgo}
-            </span>
-          </div>
+          {article.excerpt ? (
+            <p className="text-white/70 text-sm md:text-base line-clamp-2 mb-4 max-w-2xl hidden sm:block">
+              {article.excerpt}
+            </p>
+          ) : null}
+          <MetaRow author={authorLabel} timeAgo={timeAgo} light />
         </div>
       </Link>
     )
@@ -65,29 +97,25 @@ export default function ArticleCard({ article, variant = 'default' }: ArticleCar
 
   if (variant === 'compact') {
     return (
-      <Link
-        to={href}
-        className="group block rounded-xl overflow-hidden bg-surface-card shadow-sm hover:shadow-md transition-shadow"
-      >
-        <div className="aspect-[16/10] overflow-hidden">
+      <Link to={href} className="group flex flex-col h-full overflow-hidden rounded-xl border border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/[0.03] hover:border-primary/40 dark:hover:border-primary/40 transition-colors">
+        <div className="relative aspect-[16/10] overflow-hidden bg-gray-100 dark:bg-white/5">
           <img
-            src={article.featuredImage || '/placeholder.jpg'}
+            src={imageSrc}
             alt={article.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.05]"
           />
-        </div>
-        <div className="p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <span
-              className={`${CATEGORY_COLORS[article.category]} text-white text-[10px] font-semibold px-2 py-0.5 rounded`}
-            >
-              {CATEGORY_LABELS[article.category]}
-            </span>
+          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-80" />
+          <div className="absolute left-3 bottom-3">
+            <CategoryBadge category={article.category} />
           </div>
-          <h3 className="text-text-primary dark:text-white font-bold text-sm leading-snug group-hover:text-primary transition-colors line-clamp-2">
+        </div>
+        <div className="flex flex-col flex-1 p-3.5">
+          <h3 className="text-text-primary dark:text-white font-bold text-[15px] leading-snug tracking-tight line-clamp-2 group-hover:text-primary transition-colors mb-2">
             {article.title}
           </h3>
-          <span className="text-text-secondary text-xs mt-2 block">{timeAgo}</span>
+          <div className="mt-auto pt-2 border-t border-gray-100 dark:border-white/8">
+            <MetaRow author={authorLabel} timeAgo={timeAgo} />
+          </div>
         </div>
       </Link>
     )
@@ -96,36 +124,30 @@ export default function ArticleCard({ article, variant = 'default' }: ArticleCar
   return (
     <Link
       to={href}
-      className="group block rounded-xl overflow-hidden bg-surface-card shadow-sm hover:shadow-md transition-shadow"
+      className="group flex flex-col h-full overflow-hidden rounded-2xl border border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/[0.03] hover:border-primary/40 dark:hover:border-primary/40 transition-colors"
     >
-      <div className="aspect-[16/10] overflow-hidden">
+      <div className="relative aspect-[16/10] overflow-hidden bg-gray-100 dark:bg-white/5">
         <img
-          src={article.featuredImage || '/placeholder.jpg'}
+          src={imageSrc}
           alt={article.title}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+          className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.05]"
         />
-      </div>
-      <div className="p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <span
-            className={`${CATEGORY_COLORS[article.category]} text-white text-xs font-semibold px-2.5 py-1 rounded`}
-          >
-            {CATEGORY_LABELS[article.category]}
-          </span>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+        <div className="absolute left-4 bottom-4">
+          <CategoryBadge category={article.category} size="md" />
         </div>
-        <h3 className="text-text-primary dark:text-white font-bold text-lg leading-snug mb-2 group-hover:text-primary transition-colors line-clamp-2">
+      </div>
+      <div className="flex flex-col flex-1 p-5">
+        <h3 className="text-text-primary dark:text-white font-black text-xl leading-tight tracking-tight mb-2 line-clamp-2 group-hover:text-primary transition-colors">
           {article.title}
         </h3>
-        <p className="text-text-secondary text-sm line-clamp-2 mb-3">{article.excerpt}</p>
-        <div className="flex items-center gap-4 text-text-secondary text-xs">
-          <span className="flex items-center gap-1">
-            <User className="w-3.5 h-3.5" />
-            {authorLabel}
-          </span>
-          <span className="flex items-center gap-1">
-            <Clock className="w-3.5 h-3.5" />
-            {timeAgo}
-          </span>
+        {article.excerpt ? (
+          <p className="text-text-secondary dark:text-white/55 text-sm leading-relaxed line-clamp-2 mb-4">
+            {article.excerpt}
+          </p>
+        ) : null}
+        <div className="mt-auto pt-3 border-t border-gray-100 dark:border-white/8">
+          <MetaRow author={authorLabel} timeAgo={timeAgo} />
         </div>
       </div>
     </Link>

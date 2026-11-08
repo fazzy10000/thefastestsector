@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { LogIn } from 'lucide-react'
 
@@ -60,7 +60,12 @@ export default function AdminLogin() {
           </div>
 
           <div>
-            <label className="block text-white/70 text-sm font-medium mb-1.5">Password</label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-white/70 text-sm font-medium">Password</label>
+              <Link to="/admin/forgot" className="text-xs text-primary hover:underline">
+                Forgot password?
+              </Link>
+            </div>
             <input
               type="password"
               value={password}

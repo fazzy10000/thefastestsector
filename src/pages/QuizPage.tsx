@@ -7,7 +7,7 @@ import { useQuizzes } from '../hooks/useQuizzes'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import type { Quiz } from '../lib/types'
 import { quizCoverImage } from '../lib/quizCovers'
-
+import { usePageviewGate } from '../lib/track'
 function scoreRating(pct: number): { title: string; subtitle: string } {
   if (pct >= 95) return { title: 'Pole Position!', subtitle: 'A qualifying lap worth of knowledge.' }
   if (pct > 75) return { title: 'Podium Finish!', subtitle: 'You’re standing on the box today.' }
@@ -121,6 +121,7 @@ export default function QuizPage() {
     }
   }, [slug, getQuizBySlug])
 
+  usePageviewGate(loading ? 'loading' : quiz ? 'found' : 'missing')
   const reset = useCallback(() => {
     setIdx(0)
     setPicked(null)

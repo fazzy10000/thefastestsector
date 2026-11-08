@@ -232,7 +232,12 @@ export default function Navbar() {
             {/* Mobile hamburger */}
             <button
               className="md:hidden p-1.5"
-              onClick={() => setMobileOpen((v) => !v)}
+              onClick={() => {
+                setMobileOpen((v) => {
+                  if (v) setMobileExpanded(null)
+                  return !v
+                })
+              }}
               aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
             >
               {mobileOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -271,10 +276,10 @@ export default function Navbar() {
           </div>
         </nav>
 
-        {/* Mega-menu dropdown */}
+        {/* Mega-menu dropdown (desktop only) */}
         {activeMegaColumns && (
           <div
-            className="absolute top-full left-0 right-0 bg-surface-dark border-b border-white/10 shadow-2xl"
+            className="hidden md:block absolute top-full left-0 right-0 bg-surface-dark border-b border-white/10 shadow-2xl z-40"
             onMouseEnter={() => {
               /* keep menu open while hovering dropdown */
             }}
@@ -331,24 +336,35 @@ export default function Navbar() {
 
       {/* ── Mobile menu ── */}
       {mobileOpen && (
-        <div className="md:hidden border-t border-white/10 overflow-y-auto max-h-[80vh]">
+        <div className="md:hidden border-t border-white/10 overflow-y-auto max-h-[min(80vh,calc(100dvh-3.5rem))] bg-surface-dark relative z-50">
           <div className="max-w-7xl mx-auto px-4 py-4">
             <ul className="space-y-0.5">
               {NAV_CONFIG.map((item) => (
                 <li key={item.label}>
                   {item.columns ? (
                     <>
-                      <button
-                        className="w-full flex items-center justify-between py-2.5 text-sm font-bold uppercase tracking-wider hover:text-primary transition-colors"
-                        onClick={() =>
-                          setMobileExpanded(mobileExpanded === item.label ? null : item.label)
-                        }
-                      >
-                        {item.label}
-                        <ChevronDown
-                          className={`w-4 h-4 transition-transform ${mobileExpanded === item.label ? 'rotate-180' : ''}`}
-                        />
-                      </button>
+                      <div className="flex items-center gap-1">
+                        <Link
+                          to={item.href}
+                          className="flex-1 py-2.5 text-sm font-bold uppercase tracking-wider text-white hover:text-primary transition-colors"
+                          onClick={() => setMobileOpen(false)}
+                        >
+                          {item.label}
+                        </Link>
+                        <button
+                          type="button"
+                          className="p-2.5 text-white hover:text-primary transition-colors"
+                          aria-expanded={mobileExpanded === item.label}
+                          aria-label={`${mobileExpanded === item.label ? 'Collapse' : 'Expand'} ${item.label} menu`}
+                          onClick={() =>
+                            setMobileExpanded(mobileExpanded === item.label ? null : item.label)
+                          }
+                        >
+                          <ChevronDown
+                            className={`w-4 h-4 transition-transform ${mobileExpanded === item.label ? 'rotate-180' : ''}`}
+                          />
+                        </button>
+                      </div>
                       {mobileExpanded === item.label && (
                         <div className="pl-4 pb-3 space-y-4 border-l border-white/10 ml-1">
                           {item.columns.map((col) => (
@@ -358,11 +374,14 @@ export default function Navbar() {
                               </h4>
                               <ul className="space-y-2">
                                 {col.links.map((link) => (
-                                  <li key={link.label}>
+                                  <li key={`${col.heading}-${link.label}-${link.href}`}>
                                     <Link
                                       to={link.href}
-                                      className="text-sm text-white/70 hover:text-white transition-colors block"
-                                      onClick={() => setMobileOpen(false)}
+                                      className="text-sm text-white/80 hover:text-white transition-colors block py-0.5"
+                                      onClick={() => {
+                                        setMobileOpen(false)
+                                        setMobileExpanded(null)
+                                      }}
                                     >
                                       {link.label}
                                     </Link>
@@ -377,7 +396,7 @@ export default function Navbar() {
                   ) : (
                     <Link
                       to={item.href}
-                      className="block py-2.5 text-sm font-bold uppercase tracking-wider hover:text-primary transition-colors"
+                      className="block py-2.5 text-sm font-bold uppercase tracking-wider text-white hover:text-primary transition-colors"
                       onClick={() => setMobileOpen(false)}
                     >
                       {item.label}

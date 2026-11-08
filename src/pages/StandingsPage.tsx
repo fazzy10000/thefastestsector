@@ -2,17 +2,17 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Trophy, Users, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import SEO from '../components/SEO'
-import { fetchF1Standings, getTeamColor } from '../lib/standingsApi'
+import { fetchSeriesStandings, getTeamColor } from '../lib/standingsApi'
 import type { StandingsData, DriverRow, ConstructorRow } from '../lib/standingsApi'
 import { parseStandingsSeries, type StandingsSeriesId } from '../lib/standingsLinks'
 
 const CATEGORIES = [
   { id: 'formula-1', label: 'F1', live: true },
-  { id: 'f2', label: 'F2', live: false },
-  { id: 'f3', label: 'F3', live: false },
-  { id: 'f1-academy', label: 'F1 Academy', live: false },
-  { id: 'formula-e', label: 'FE', live: false },
-  { id: 'indycar', label: 'IndyCar', live: false },
+  { id: 'f2', label: 'F2', live: true },
+  { id: 'f3', label: 'F3', live: true },
+  { id: 'f1-academy', label: 'F1 Academy', live: true },
+  { id: 'formula-e', label: 'FE', live: true },
+  { id: 'indycar', label: 'IndyCar', live: true },
 ] as const
 
 type CategoryId = StandingsSeriesId
@@ -24,9 +24,7 @@ export default function StandingsPage() {
   const [category, setCategory] = useState<CategoryId>(() => parseStandingsSeries(searchParams.get('series')))
   const [tab, setTab] = useState<'drivers' | 'constructors'>('drivers')
   const [data, setData] = useState<StandingsData | null>(null)
-  const [loading, setLoading] = useState(
-    () => parseStandingsSeries(searchParams.get('series')) === 'formula-1',
-  )
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [lastRefresh, setLastRefresh] = useState<number>(0)
   const [isLive, setIsLive] = useState(true)
@@ -51,19 +49,14 @@ export default function StandingsPage() {
 
   const loadData = useCallback(
     async (showLoading = true, ignore?: { current: boolean }) => {
-      if (category !== 'formula-1') {
+      if (showLoading) {
         setData(null)
-        setError(null)
-        setIsLive(false)
-        setLoading(false)
-        return
+        setLoading(true)
       }
-
-      if (showLoading) setLoading(true)
       setError(null)
 
       try {
-        const result = await fetchF1Standings()
+        const result = await fetchSeriesStandings(category)
         if (ignore?.current) return
         setData(result)
         setLastRefresh(Date.now())
@@ -88,12 +81,11 @@ export default function StandingsPage() {
   }, [loadData])
 
   useEffect(() => {
-    if (category !== 'formula-1') return
     timerRef.current = setInterval(() => loadData(false), REFRESH_INTERVAL)
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [loadData, category])
+  }, [loadData])
 
   useEffect(() => {
     setTab('drivers')
@@ -224,11 +216,10 @@ export default function StandingsPage() {
       {!loading && !error && (!data || data.drivers.length === 0) && (
         <div className="rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/[0.04] px-5 py-10 text-center">
           <p className="font-semibold text-text-primary dark:text-white">
-            Live {catMeta.label} standings are not available yet
+            {catMeta.label} standings are not available right now
           </p>
           <p className="text-sm text-text-secondary dark:text-white/50 mt-2 max-w-md mx-auto">
-            We only publish championship tables from live sources. Formula 1 is updated automatically;
-            other series will appear here once a reliable feed is in place.
+            Championship tables come from the official series websites. Please check back shortly.
           </p>
         </div>
       )}
@@ -312,7 +303,7 @@ function DriverTable({ rows, leader }: { rows: DriverRow[]; leader: DriverRow })
 
             {/* Wins */}
             <span className="hidden sm:block text-right text-text-secondary dark:text-white/50 text-sm relative z-10">
-              {row.wins > 0 ? row.wins : '–'}
+              {row.wins ? row.wins : '–'}
             </span>
 
             {/* Gap */}
@@ -325,7 +316,7 @@ function DriverTable({ rows, leader }: { rows: DriverRow[]; leader: DriverRow })
               <span className="font-bold text-text-primary dark:text-white text-sm">
                 {row.points} pts
               </span>
-              {row.wins > 0 && (
+              {!!row.wins && (
                 <span className="text-xs text-yellow-600 dark:text-yellow-500">
                   {row.wins}W
                 </span>
@@ -394,7 +385,7 @@ function ConstructorTable({ rows, leader }: { rows: ConstructorRow[]; leader: Co
             </span>
 
             <span className="hidden sm:block text-right text-text-secondary dark:text-white/50 text-sm relative z-10">
-              {row.wins > 0 ? row.wins : '–'}
+              {row.wins ? row.wins : '–'}
             </span>
 
             <span className="hidden sm:block text-right text-text-secondary dark:text-white/40 text-xs relative z-10">
@@ -405,7 +396,7 @@ function ConstructorTable({ rows, leader }: { rows: ConstructorRow[]; leader: Co
               <span className="font-bold text-text-primary dark:text-white text-sm">
                 {row.points} pts
               </span>
-              {row.wins > 0 && (
+              {!!row.wins && (
                 <span className="text-xs text-yellow-600 dark:text-yellow-500">
                   {row.wins}W
                 </span>

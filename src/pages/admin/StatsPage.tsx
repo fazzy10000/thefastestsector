@@ -24,8 +24,8 @@ type DailyPoint = { day: string; views: number; visitors: number }
 
 type TrafficData = {
   days: number
-  totals: { views: number; visitors: number }
-  prevTotals: { views: number; visitors: number }
+  totals: { views: number; visitors: number; sessions: number }
+  prevTotals: { views: number; visitors: number; sessions: number }
   daily: DailyPoint[]
   topPages: { path: string; slug: string; title: string; views: number }[]
   referrers: { referrer: string; views: number }[]
@@ -357,16 +357,29 @@ function TrafficTab() {
                       previous={data?.prevTotals.visitors || 0}
                     />
                   </div>
-                  <p className="text-xs text-gray-500">Visitors</p>
+                  <p className="text-xs text-gray-500">Users</p>
                 </div>
               </div>
             </div>
-            <StatCard
-              icon={BarChart3}
-              value={((data?.totals.views || 0) / days).toFixed(1)}
-              label="Avg views per day"
-              tint="bg-amber-50 text-amber-600"
-            />
+            <div className="bg-white rounded-xl p-5 shadow-sm">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-lg bg-amber-50 text-amber-600">
+                  <BarChart3 className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <p className="text-2xl font-bold text-gray-900">
+                      {(data?.totals.sessions || 0).toLocaleString()}
+                    </p>
+                    <ChangeBadge
+                      current={data?.totals.sessions || 0}
+                      previous={data?.prevTotals.sessions || 0}
+                    />
+                  </div>
+                  <p className="text-xs text-gray-500">Sessions</p>
+                </div>
+              </div>
+            </div>
             <StatCard
               icon={MousePointerClick}
               value={
@@ -374,13 +387,15 @@ function TrafficTab() {
                   ? ((data!.totals.views || 0) / data!.totals.visitors).toFixed(1)
                   : '—'
               }
-              label="Views per visitor"
+              label="Views per user"
               tint="bg-purple-50 text-purple-600"
             />
           </div>
 
           <p className="text-xs text-gray-400 -mt-2">
-            Change badges compare with the previous {periodLabel(days)}.
+            Counted the way Google Analytics counts: known bots and data-centre traffic are excluded,
+            and a session ends after 30 minutes of inactivity. Sessions are only recorded from November
+            2026 onwards. Change badges compare with the previous {periodLabel(days)}.
           </p>
 
           <div className="bg-white rounded-xl shadow-sm p-5">
@@ -416,9 +431,9 @@ function TrafficTab() {
                 }))}
               />
             </Panel>
-            <Panel title="Referrers">
+            <Panel title="Traffic sources">
               <HBarList
-                emptyText="No external referrers yet. Views from direct visits and internal navigation are not listed here."
+                emptyText="No traffic sources yet. Direct visits are not listed here."
                 rows={(data?.referrers || []).map((r) => ({ label: r.referrer, value: r.views }))}
               />
             </Panel>
@@ -461,7 +476,7 @@ function TrafficTab() {
                 )
               })()}
             </Panel>
-            <Panel title="Views by hour (UTC)">
+            <Panel title="Views by hour (Irish time)">
               {(() => {
                 const byHour = new Map((data?.byHour || []).map((h) => [h.hour, h.views]))
                 const best = Math.max(0, ...(data?.byHour || []).map((h) => h.views))
@@ -538,7 +553,7 @@ function InsightsTab() {
         <StatCard
           icon={Users}
           value={(data?.allTime.visitors || 0).toLocaleString()}
-          label={`${rangeLabel} visitors`}
+          label={`${rangeLabel} users`}
           tint="bg-green-50 text-green-600"
         />
         <StatCard

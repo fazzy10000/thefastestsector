@@ -5,6 +5,7 @@ import SEO from '../components/SEO'
 import RacingLoader from '../components/RacingLoader'
 import RaceCountdown from '../components/RaceCountdown'
 import AdSlot from '../components/AdSlot'
+import ArticleCard from '../components/ArticleCard'
 import { useArticles } from '../hooks/useArticles'
 import { useQuizzes } from '../hooks/useQuizzes'
 import { CATEGORY_LABELS, CATEGORY_COLORS, type Article } from '../lib/types'
@@ -85,27 +86,29 @@ function CompactArticleItem({ article }: { article: Article }) {
   return (
     <Link
       to={articlePath(article)}
-      className="flex gap-3 py-3 border-b border-gray-100 dark:border-white/5 last:border-0 group"
+      className="group flex gap-3.5 py-3 border-b border-gray-100 dark:border-white/8 last:border-0"
     >
-      {article.featuredImage && (
-        <img
-          src={article.featuredImage}
-          alt={article.title}
-          className="w-16 h-16 object-cover rounded flex-none"
-        />
-      )}
-      <div className="min-w-0">
+      <div className="relative w-20 h-20 sm:w-24 sm:h-[4.5rem] rounded-lg overflow-hidden flex-none bg-gray-100 dark:bg-white/5">
+        {article.featuredImage ? (
+          <img
+            src={article.featuredImage}
+            alt={article.title}
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+        ) : null}
+      </div>
+      <div className="min-w-0 flex flex-col justify-center">
         <span
-          className={`${CATEGORY_COLORS[article.category]} text-white text-[10px] font-bold px-1.5 py-0.5 rounded mb-1 inline-block`}
+          className={`${CATEGORY_COLORS[article.category]} text-white text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded mb-1.5 inline-block w-fit`}
         >
           {CATEGORY_LABELS[article.category]}
         </span>
-        <p className="text-sm font-bold text-text-primary dark:text-white line-clamp-2 group-hover:text-primary transition-colors leading-snug">
+        <p className="text-sm font-bold text-text-primary dark:text-white line-clamp-2 group-hover:text-primary transition-colors leading-snug tracking-tight">
           {article.title}
         </p>
-        {timeAgo && (
-          <p className="text-[11px] text-text-secondary dark:text-white/50 mt-1">{timeAgo}</p>
-        )}
+        {timeAgo ? (
+          <p className="text-[11px] text-text-secondary dark:text-white/45 mt-1">{timeAgo}</p>
+        ) : null}
       </div>
     </Link>
   )
@@ -445,28 +448,40 @@ export default function Home() {
           {featuredNewsArticle && (
             <Link
               to={articlePath(featuredNewsArticle)}
-              className="group flex flex-col sm:flex-row gap-4 mb-4 p-4 rounded-xl bg-surface-card dark:bg-white/5 hover:shadow-md dark:hover:bg-white/8 transition-all"
+              className="group flex flex-col sm:flex-row gap-0 mb-5 overflow-hidden rounded-2xl border border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/[0.03] hover:border-primary/40 dark:hover:border-primary/40 transition-colors"
             >
-              {featuredNewsArticle.featuredImage && (
-                <img
-                  src={featuredNewsArticle.featuredImage}
-                  alt={featuredNewsArticle.title}
-                  className="w-full sm:w-52 h-36 object-cover rounded-lg flex-none"
-                />
-              )}
-              <div className="min-w-0">
+              <div className="relative w-full sm:w-56 h-44 sm:h-auto sm:min-h-[11rem] flex-none overflow-hidden bg-gray-100 dark:bg-white/5">
+                {featuredNewsArticle.featuredImage ? (
+                  <img
+                    src={featuredNewsArticle.featuredImage}
+                    alt={featuredNewsArticle.title}
+                    className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+                  />
+                ) : null}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent sm:bg-gradient-to-r sm:from-transparent sm:via-transparent sm:to-transparent" />
+                <div className="absolute left-3 bottom-3 sm:hidden">
+                  <span
+                    className={`${CATEGORY_COLORS[featuredNewsArticle.category]} text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded`}
+                  >
+                    {CATEGORY_LABELS[featuredNewsArticle.category]}
+                  </span>
+                </div>
+              </div>
+              <div className="min-w-0 flex flex-col justify-center p-4 sm:p-5">
                 <span
-                  className={`${CATEGORY_COLORS[featuredNewsArticle.category]} text-white text-[10px] font-bold px-2 py-0.5 rounded mb-2 inline-block`}
+                  className={`${CATEGORY_COLORS[featuredNewsArticle.category]} text-white text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded mb-2.5 hidden sm:inline-block w-fit`}
                 >
                   {CATEGORY_LABELS[featuredNewsArticle.category]}
                 </span>
-                <h3 className="text-base font-black text-text-primary dark:text-white group-hover:text-primary transition-colors leading-snug mb-1">
+                <h3 className="text-lg font-black text-text-primary dark:text-white group-hover:text-primary transition-colors leading-tight tracking-tight mb-2">
                   {featuredNewsArticle.title}
                 </h3>
-                <p className="text-sm text-text-secondary dark:text-white/60 line-clamp-2 mb-2">
-                  {featuredNewsArticle.excerpt}
-                </p>
-                <p className="text-[11px] text-text-secondary dark:text-white/40">
+                {featuredNewsArticle.excerpt ? (
+                  <p className="text-sm text-text-secondary dark:text-white/55 line-clamp-2 mb-3">
+                    {featuredNewsArticle.excerpt}
+                  </p>
+                ) : null}
+                <p className="text-[11px] text-text-secondary dark:text-white/45 mt-auto pt-2 border-t border-gray-100 dark:border-white/8">
                   {safeTimeAgo(featuredNewsArticle.publishedAt ?? featuredNewsArticle.createdAt)}
                 </p>
               </div>
@@ -580,39 +595,9 @@ export default function Home() {
             linkTo="/category/news?tab=features"
           />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {featuredStories.map((article) => {
-              const timeAgo = safeTimeAgo(article.publishedAt ?? article.createdAt)
-              return (
-                <Link
-                  key={article.id}
-                  to={articlePath(article)}
-                  className="group rounded-xl overflow-hidden bg-surface-card dark:bg-white/5 hover:shadow-lg transition-shadow"
-                >
-                  <div className="relative">
-                    <img
-                      src={article.featuredImage || '/placeholder.jpg'}
-                      alt={article.title}
-                      className="w-full h-40 object-cover"
-                    />
-                    <div className="absolute top-2 left-2">
-                      <span
-                        className={`${CATEGORY_COLORS[article.category]} text-white text-[10px] font-bold px-2 py-0.5 rounded`}
-                      >
-                        {CATEGORY_LABELS[article.category]}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="p-4">
-                    <h3 className="text-sm font-black text-text-primary dark:text-white group-hover:text-primary transition-colors leading-snug mb-2 line-clamp-3">
-                      {article.title}
-                    </h3>
-                    {timeAgo && (
-                      <p className="text-[11px] text-text-secondary dark:text-white/40">{timeAgo}</p>
-                    )}
-                  </div>
-                </Link>
-              )
-            })}
+            {featuredStories.map((article) => (
+              <ArticleCard key={article.id} article={article} variant="compact" />
+            ))}
           </div>
         </section>
       )}
