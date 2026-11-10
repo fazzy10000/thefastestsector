@@ -18,6 +18,7 @@ import { sortEventsChronologically } from '../data/raceSchedule2026'
 import { flagEmojiFromCountryCode } from '../lib/countryFlags'
 import { schedulePath } from '../lib/scheduleLinks'
 import { formatDistanceToNow } from 'date-fns'
+import StoryImage from '../components/StoryImage'
 import { articlePath, isArticleCategory } from '../lib/articlePath'
 import { usePageviewGate } from '../lib/track'
 
@@ -93,7 +94,7 @@ function CompactArticleRow({ article }: { article: Article }) {
     >
       <div className="relative w-20 h-20 sm:w-24 sm:h-[4.5rem] rounded-lg overflow-hidden flex-none bg-gray-100 dark:bg-white/5">
         {article.featuredImage ? (
-          <img
+          <StoryImage
             src={article.featuredImage}
             alt={article.title}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -304,9 +305,10 @@ export default function CategoryPage() {
                     >
                       {featuredArticle.featuredImage ? (
                         <div className="relative aspect-[16/10] sm:aspect-[21/9]">
-                          <img
+                          <StoryImage
                             src={featuredArticle.featuredImage}
                             alt={featuredArticle.title}
+                            priority
                             className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent" />

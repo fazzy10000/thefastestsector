@@ -185,8 +185,8 @@ export default function SitemapPage() {
       <div className="mb-8" data-tour="sitemap-header">
         <h1 className="text-2xl font-bold text-gray-900">Sitemap</h1>
         <p className="text-gray-500 text-sm mt-1">
-          Viewing the generated <code>/sitemap.xml</code>. It regenerates on every build (
-          <code>npm run sitemap</code>).
+          Viewing <code>/sitemap.xml</code>. It is built from published articles and the live pages,
+          on the canonical https://thefastestsector.com addresses.
         </p>
       </div>
 

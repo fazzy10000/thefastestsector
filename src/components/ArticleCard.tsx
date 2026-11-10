@@ -4,6 +4,7 @@ import type { Article } from '../lib/types'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import { articlePath } from '../lib/articlePath'
 import { displayAuthorName } from '../lib/formatAuthor'
+import StoryImage from './StoryImage'
 
 interface ArticleCardProps {
   article: Article
@@ -70,9 +71,10 @@ export default function ArticleCard({ article, variant = 'default' }: ArticleCar
     return (
       <Link to={href} className="group block relative overflow-hidden rounded-2xl">
         <div className="aspect-[16/10] md:aspect-[21/9]">
-          <img
+          <StoryImage
             src={imageSrc}
             alt={article.title}
+            priority
             className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
           />
         </div>
@@ -99,7 +101,7 @@ export default function ArticleCard({ article, variant = 'default' }: ArticleCar
     return (
       <Link to={href} className="group flex flex-col h-full overflow-hidden rounded-xl border border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/[0.03] hover:border-primary/40 dark:hover:border-primary/40 transition-colors">
         <div className="relative aspect-[16/10] overflow-hidden bg-gray-100 dark:bg-white/5">
-          <img
+          <StoryImage
             src={imageSrc}
             alt={article.title}
             className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.05]"
@@ -127,7 +129,7 @@ export default function ArticleCard({ article, variant = 'default' }: ArticleCar
       className="group flex flex-col h-full overflow-hidden rounded-2xl border border-gray-200/80 dark:border-white/10 bg-white dark:bg-white/[0.03] hover:border-primary/40 dark:hover:border-primary/40 transition-colors"
     >
       <div className="relative aspect-[16/10] overflow-hidden bg-gray-100 dark:bg-white/5">
-        <img
+        <StoryImage
           src={imageSrc}
           alt={article.title}
           className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.05]"

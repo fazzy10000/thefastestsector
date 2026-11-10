@@ -1,48 +1,57 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { BarChart2, CheckCircle2 } from 'lucide-react'
-import { FAN_POLL } from '../data/gameContent'
+import { pollStorageKey } from '../data/gameContent'
+import { useGamesContent } from '../hooks/useGamesContent'
 
 type VoteCounts = Record<string, number>
 
-function loadCounts(): VoteCounts {
+function loadCounts(key: string): VoteCounts {
   try {
-    const raw = localStorage.getItem(`${FAN_POLL.storageKey}-counts`)
+    const raw = localStorage.getItem(`${key}-counts`)
     return raw ? (JSON.parse(raw) as VoteCounts) : {}
   } catch {
     return {}
   }
 }
 
-function saveCounts(counts: VoteCounts) {
-  localStorage.setItem(`${FAN_POLL.storageKey}-counts`, JSON.stringify(counts))
+function saveCounts(key: string, counts: VoteCounts) {
+  localStorage.setItem(`${key}-counts`, JSON.stringify(counts))
 }
 
-function loadVote(): string | null {
-  return localStorage.getItem(`${FAN_POLL.storageKey}-vote`)
+function loadVote(key: string): string | null {
+  return localStorage.getItem(`${key}-vote`)
 }
 
-function saveVote(optionId: string) {
-  localStorage.setItem(`${FAN_POLL.storageKey}-vote`, optionId)
+function saveVote(key: string, optionId: string) {
+  localStorage.setItem(`${key}-vote`, optionId)
 }
 
 export default function FanPoll() {
-  const [counts, setCounts] = useState<VoteCounts>(loadCounts)
-  const [myVote, setMyVote] = useState<string | null>(() => loadVote())
+  const { content } = useGamesContent()
+  const poll = content.poll
+  const storageKey = pollStorageKey(poll.question)
+  const [counts, setCounts] = useState<VoteCounts>(() => loadCounts(storageKey))
+  const [myVote, setMyVote] = useState<string | null>(() => loadVote(storageKey))
 
   useEffect(() => {
-    saveCounts(counts)
-  }, [counts])
+    setCounts(loadCounts(storageKey))
+    setMyVote(loadVote(storageKey))
+  }, [storageKey])
+
+  useEffect(() => {
+    saveCounts(storageKey, counts)
+  }, [counts, storageKey])
 
   const total = useMemo(
-    () => FAN_POLL.options.reduce((sum, o) => sum + (counts[o.id] ?? 0), 0),
-    [counts],
+    () => poll.options.reduce((sum, o) => sum + (counts[o.id] ?? 0), 0),
+    [counts, poll.options],
   )
 
   const vote = (optionId: string) => {
     if (myVote) return
     setMyVote(optionId)
-    saveVote(optionId)
+    saveVote(storageKey, optionId)
     setCounts((prev) => ({ ...prev, [optionId]: (prev[optionId] ?? 0) + 1 }))
   }
 
@@ -53,10 +62,10 @@ export default function FanPoll() {
           <BarChart2 className="w-5 h-5 text-primary" />
           <p className="text-xs font-bold uppercase tracking-widest text-primary">Fan poll</p>
         </div>
-        <h2 className="text-xl font-black text-text-primary dark:text-white mb-6">{FAN_POLL.question}</h2>
+        <h2 className="text-xl font-black text-text-primary dark:text-white mb-6">{poll.question}</h2>
 
         <div className="space-y-3">
-          {FAN_POLL.options.map((opt) => {
+          {poll.options.map((opt) => {
             const count = counts[opt.id] ?? 0
             const pct = total > 0 ? Math.round((count / total) * 100) : 0
             const selected = myVote === opt.id

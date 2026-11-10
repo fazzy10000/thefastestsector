@@ -29,18 +29,23 @@ export interface StandingsData {
 
 const F1_BASE = 'https://api.jolpi.ca/ergast/f1'
 
-export async function fetchF1Standings(): Promise<StandingsData> {
-  const [driverRes, constructorRes] = await Promise.all([
-    fetch(`${F1_BASE}/current/driverstandings/?format=json`),
-    fetch(`${F1_BASE}/current/constructorstandings/?format=json`),
-  ])
-
-  if (!driverRes.ok || !constructorRes.ok) {
-    throw new Error('Failed to fetch F1 standings')
+async function fetchF1Json(url: string): Promise<any> {
+  const headers = { Accept: 'application/json', 'User-Agent': 'TheFastestSector/1.0 (+https://thefastestsector.com)' }
+  let status = 0
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 800 * attempt))
+    const res = await fetch(url, { headers })
+    if (res.ok) return res.json()
+    status = res.status
+    await res.body?.cancel()
+    if (status !== 429 && status !== 503) break
   }
+  throw new Error(`Failed to fetch F1 standings (${status})`)
+}
 
-  const driverJson = await driverRes.json()
-  const constructorJson = await constructorRes.json()
+export async function fetchF1Standings(): Promise<StandingsData> {
+  const driverJson = await fetchF1Json(`${F1_BASE}/current/driverstandings/?format=json`)
+  const constructorJson = await fetchF1Json(`${F1_BASE}/current/constructorstandings/?format=json`)
 
   const driverList =
     driverJson?.MRData?.StandingsTable?.StandingsLists?.[0]?.DriverStandings ?? []
@@ -122,7 +127,7 @@ export async function fetchF1LastRaceResults(): Promise<LastRaceResult> {
   const res = await fetch(`${F1_BASE}/current/last/results.json`)
   if (!res.ok) throw new Error('Failed to fetch F1 race results')
 
-  const json = await res.json()
+  const json = (await res.json()) as any
   const race = json?.MRData?.RaceTable?.Races?.[0]
   if (!race) throw new Error('No F1 race results returned')
 

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
+import { documentTitle, metaDescription } from '../lib/seoText'
 
 interface SEOProps {
   title?: string
@@ -11,6 +12,7 @@ interface SEOProps {
     publishedTime?: string
     tags?: string[]
   }
+  breadcrumbs?: { name: string; href: string }[]
 }
 
 const SITE_NAME = 'The Fastest Sector'
@@ -25,15 +27,6 @@ function resolveBaseUrl(): string {
   }
   // Preview / workers.dev: use the live origin so shares and canonical match the page
   return window.location.origin
-}
-
-function buildDocumentTitle(title?: string): string {
-  if (!title?.trim()) return `${SITE_NAME} — ${DEFAULT_DESC}`
-  const cleaned = title
-    .replace(new RegExp(`\\s*[|—–-]\\s*${SITE_NAME}\\s*$`, 'i'), '')
-    .trim()
-  if (!cleaned || cleaned.toLowerCase() === SITE_NAME.toLowerCase()) return SITE_NAME
-  return `${cleaned} — ${SITE_NAME}`
 }
 
 function setMeta(property: string, content: string) {
@@ -62,6 +55,32 @@ function setJsonLd(data: object) {
   el.textContent = JSON.stringify(data)
 }
 
+function setBreadcrumbJsonLd(crumbs: { name: string; href: string }[] | undefined, baseUrl: string) {
+  const id = 'jsonld-breadcrumb'
+  const existing = document.getElementById(id)
+  if (!crumbs || crumbs.length === 0) {
+    existing?.remove()
+    return
+  }
+  let el = existing as HTMLScriptElement | null
+  if (!el) {
+    el = document.createElement('script')
+    el.id = id
+    el.type = 'application/ld+json'
+    document.head.appendChild(el)
+  }
+  el.textContent = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: crumbs.map((crumb, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: crumb.name,
+      item: crumb.href.startsWith('http') ? crumb.href : `${baseUrl}${crumb.href}`,
+    })),
+  })
+}
+
 function setCanonical(url: string) {
   let el = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null
   if (!el) {
@@ -72,13 +91,13 @@ function setCanonical(url: string) {
   el.href = url
 }
 
-export default function SEO({ title, description, image, type = 'website', article }: SEOProps) {
+export default function SEO({ title, description, image, type = 'website', article, breadcrumbs }: SEOProps) {
   const location = useLocation()
 
   useEffect(() => {
     const baseUrl = resolveBaseUrl()
-    const pageTitle = buildDocumentTitle(title)
-    const pageDesc = description || DEFAULT_DESC
+    const pageTitle = documentTitle(title)
+    const pageDesc = metaDescription(description, DEFAULT_DESC)
     const pageUrl = `${baseUrl}${location.pathname}`
     const pageImage = image
       ? image.startsWith('http')
@@ -91,10 +110,7 @@ export default function SEO({ title, description, image, type = 'website', artic
     setMeta('description', pageDesc)
     setMeta('robots', 'index, follow')
 
-    const ogTitle = title
-      ? title.replace(new RegExp(`\\s*[|—–-]\\s*${SITE_NAME}\\s*$`, 'i'), '').trim() || SITE_NAME
-      : SITE_NAME
-    setMeta('og:title', ogTitle)
+    setMeta('og:title', pageTitle)
     setMeta('og:description', pageDesc)
     setMeta('og:url', pageUrl)
     setMeta('og:image', pageImage)
@@ -103,7 +119,7 @@ export default function SEO({ title, description, image, type = 'website', artic
     setMeta('og:locale', 'en_US')
 
     setMeta('twitter:card', image ? 'summary_large_image' : 'summary')
-    setMeta('twitter:title', ogTitle)
+    setMeta('twitter:title', pageTitle)
     setMeta('twitter:description', pageDesc)
     setMeta('twitter:image', pageImage)
 
@@ -119,7 +135,7 @@ export default function SEO({ title, description, image, type = 'website', artic
       ? {
           '@context': 'https://schema.org',
           '@type': 'NewsArticle',
-          headline: ogTitle,
+          headline: pageTitle,
           description: pageDesc,
           image: pageImage,
           url: pageUrl,
@@ -140,7 +156,8 @@ export default function SEO({ title, description, image, type = 'website', artic
         }
 
     setJsonLd(jsonLd)
-  }, [title, description, image, type, article, location.pathname])
+    setBreadcrumbJsonLd(breadcrumbs, baseUrl)
+  }, [title, description, image, type, article, location.pathname, breadcrumbs])
 
   return null
 }

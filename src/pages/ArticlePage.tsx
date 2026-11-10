@@ -11,6 +11,7 @@ import { sortEventsChronologically } from '../data/raceSchedule2026'
 import { flagEmojiFromCountryCode } from '../lib/countryFlags'
 import { schedulePath } from '../lib/scheduleLinks'
 import { articleSeriesContext } from '../lib/articleSeries'
+import { isSeriesPillar } from '../lib/pillars'
 import { articlePath, isArticleCategory } from '../lib/articlePath'
 import RacingLoader from '../components/RacingLoader'
 import SEO from '../components/SEO'
@@ -25,18 +26,9 @@ import { usePageviewGate } from '../lib/track'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import type { Article } from '../lib/types'
 import { displayAuthorName } from '../lib/formatAuthor'
-
-// Imported WordPress content has links like href="twitter.com", which browsers resolve
-// relative to the article URL (/formula-1/twitter.com) and land on a 404.
-const BARE_DOMAIN_HREF =
-  /href=(["'])(?![a-z][a-z0-9+.-]*:|[/#?.])((?:[a-z0-9-]+\.)+[a-z]{2,24}(?:[/?#][^"']*)?)\1/gi
-const FILE_EXTENSION = /\.(?:jpe?g|png|gif|webp|svg|pdf|html?|php)(?:[?#]|$)/i
-
-function absolutizeBareLinks(html: string): string {
-  return html.replace(BARE_DOMAIN_HREF, (match, quote: string, target: string) =>
-    FILE_EXTENSION.test(target) ? match : `href=${quote}https://${target}${quote}`,
-  )
-}
+import { absolutizeBareLinks } from '../lib/articleLinks'
+import { prepareContentHtml } from '../lib/contentHtml'
+import StoryImage from '../components/StoryImage'
 
 interface StandingsRow {
   position: number
@@ -162,7 +154,7 @@ function RelatedArticleCard({ article }: { article: Article }) {
     >
       <div className="relative w-16 h-16 rounded-lg overflow-hidden flex-none bg-gray-100 dark:bg-white/5">
         {article.featuredImage ? (
-          <img
+          <StoryImage
             src={article.featuredImage}
             alt={article.title}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -284,7 +276,10 @@ export default function ArticlePage() {
     [article, articles],
   )
 
-  const contentHtml = useMemo(() => (article ? absolutizeBareLinks(article.content) : ''), [article])
+  const contentHtml = useMemo(
+    () => (article ? prepareContentHtml(absolutizeBareLinks(article.content), article.title) : ''),
+    [article],
+  )
 
   usePageviewGate(
     loading
@@ -317,6 +312,7 @@ export default function ArticlePage() {
   const wordCount = article.content.replace(/<[^>]*>/g, '').split(/\s+/).filter(Boolean).length
   const readTime = Math.max(1, Math.ceil(wordCount / 200))
   const canonicalPath = articlePath(article)
+  const sectionHref = isSeriesPillar(article.category) ? `/${article.category}` : `/category/${article.category}`
   const authorHref = article.authorId ? `/author/${article.authorId}` : null
 
   if (location.pathname !== canonicalPath) {
@@ -330,6 +326,11 @@ export default function ArticlePage() {
         description={article.excerpt}
         image={article.featuredImage}
         type="article"
+        breadcrumbs={[
+          { name: 'Home', href: '/' },
+          { name: CATEGORY_LABELS[article.category], href: sectionHref },
+          { name: article.title, href: canonicalPath },
+        ]}
         article={{
           author: displayAuthorName(article.author),
           publishedTime: article.publishedAt ? new Date(article.publishedAt).toISOString() : undefined,
@@ -348,7 +349,7 @@ export default function ArticlePage() {
       <nav className="flex items-center gap-1 text-xs text-text-secondary dark:text-white/50 mb-6">
         <Link to="/" className="hover:text-primary transition-colors">Home</Link>
         <ChevronRight className="w-3 h-3" />
-        <Link to={`/category/${article.category}`} className="hover:text-primary transition-colors capitalize">
+        <Link to={sectionHref} className="hover:text-primary transition-colors capitalize">
           {CATEGORY_LABELS[article.category]}
         </Link>
         <ChevronRight className="w-3 h-3" />
@@ -410,11 +411,12 @@ export default function ArticlePage() {
 
           {/* Featured image */}
           {article.featuredImage && (
-            <div className="rounded-xl overflow-hidden my-6">
-              <img
+            <div className="relative aspect-[16/9] rounded-xl overflow-hidden my-6 bg-gray-100 dark:bg-white/5">
+              <StoryImage
                 src={article.featuredImage}
                 alt={article.title}
-                className="w-full h-auto object-cover max-h-[500px]"
+                priority
+                className="absolute inset-0 w-full h-full object-cover"
               />
             </div>
           )}

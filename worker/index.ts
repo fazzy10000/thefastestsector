@@ -1,123 +1,162 @@
-import { handleApi } from './api'
+import { handleApi, publishDueScheduled } from './api'
 import type { Env } from './env'
 import { handleRss } from './rss'
+import { applyPrerender, buildDocument } from './prerender'
+import { buildSitemap } from './sitemap'
+import {
+  articlePublicPath,
+  canonicalSiteOrigin,
+  decodePath,
+  hasShareQuery,
+  inboundScheme,
+  isRetiredWordPress,
+  isStaticAsset,
+  legacyDecision,
+  legacyLookupSlug,
+  normalizePath,
+  shellDecision,
+} from './routing'
 import { syncSchedule } from './schedule/sync'
+import { STANDINGS_SERIES, getSeriesStandings } from './standings'
+import { getF1Standings } from './standings/f1'
+import { handleWordpressImage } from './wordpressImage'
+import { ARTICLE_BY_SLUG, ARTICLE_REDIRECT_BY_SLUG } from './articleSql'
 
-const RESERVED_SLUGS = new Set([
-  'article',
-  'category',
-  'search',
-  'standings',
-  'quizzes',
-  'quiz',
-  'schedule',
-  'about',
-  'contact',
-  'join',
-  'privacy',
-  'policies',
-  'editorial-policy',
-  'corrections-policy',
-  'terms',
-  'unsubscribe',
-  'sector-sweep',
-  'interactive',
-  'games',
-  'author',
-  'team',
-  'admin',
-  'api',
-  'media',
-  'assets',
-  'favicon.svg',
-  'icons.svg',
-  'robots.txt',
-  'sitemap.xml',
-  'rss.xml',
-])
-
-const ARTICLE_CATEGORIES = new Set([
-  'formula-1',
-  'feeder-series',
-  'formula-e',
-  'indycar',
-  'exclusive',
-  'f1-academy',
-  'other',
-  'news',
-])
-
-const STATIC_REDIRECTS: Record<string, string> = {
-  '/about-us': '/about',
-  '/about-us/': '/about',
-  '/join-the-fastest-sector-team-today': '/join',
-  '/join-the-fastest-sector-team-today/': '/join',
-  '/join-us': '/join',
-  '/join-us/': '/join',
-  '/privacy-policy': '/privacy',
-  '/privacy-policy/': '/privacy',
-  '/terms-of-service': '/terms',
-  '/terms-of-service/': '/terms',
-  '/terms-and-conditions': '/terms',
-  '/terms-and-conditions/': '/terms',
-}
-
-function redirect(to: string, permanent = true): Response {
+function redirect(to: string): Response {
   return new Response(null, {
-    status: permanent ? 301 : 302,
-    headers: { Location: to },
+    status: 301,
+    headers: {
+      Location: to,
+      'Cache-Control': 'public, max-age=86400',
+    },
   })
 }
 
-async function articlePathBySlug(env: Env, slug: string): Promise<string | null> {
-  const row = await env.DB.prepare(
-    `SELECT category, slug FROM articles WHERE slug = ? LIMIT 1`,
-  )
-    .bind(slug)
-    .first<{ category: string; slug: string }>()
-  if (!row?.slug) return null
-  const category = (row.category || 'other').trim() || 'other'
-  return `/${category}/${row.slug}`
+function absolute(origin: string, path: string, search: string): string {
+  const safe = path.startsWith('/') && !path.startsWith('//') ? path : '/'
+  return `${origin}${safe}${search}`
 }
 
-async function resolveLegacyRedirect(pathname: string, env: Env): Promise<string | null> {
-  if (STATIC_REDIRECTS[pathname]) return STATIC_REDIRECTS[pathname]
+function gone(): Response {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Gone</title></head><body><p>This page has been removed.</p></body></html>`
+  return new Response(html, {
+    status: 410,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'X-Robots-Tag': 'noindex',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  })
+}
 
-  // Old SPA article URLs → /{category}/{slug}
-  const oldArticle = pathname.match(/^\/article\/([a-z0-9-]+)\/?$/i)
-  if (oldArticle) {
-    return (await articlePathBySlug(env, oldArticle[1])) || `/other/${oldArticle[1]}`
+type ArticleRow = { category: string; slug: string; status: string }
+
+async function findArticle(env: Env, slug: string): Promise<ArticleRow | null> {
+  const key = slug.toLowerCase()
+  const row = await env.DB.prepare(ARTICLE_BY_SLUG)
+    .bind(key)
+    .first<ArticleRow>()
+  if (row?.slug) return row
+  const redirected = await env.DB.prepare(ARTICLE_REDIRECT_BY_SLUG)
+    .bind(key)
+    .first<ArticleRow>()
+  return redirected?.slug ? redirected : null
+}
+
+async function serveShell(
+  request: Request,
+  env: Env,
+  status: number,
+  robots?: string,
+  ctx?: Pick<ExecutionContext, 'waitUntil'>,
+): Promise<Response> {
+  const url = new URL(request.url)
+  const indexUrl = new URL('/index.html', url.origin)
+  const indexResponse = await env.ASSETS.fetch(new Request(indexUrl.toString(), { method: 'GET' }))
+  if (!indexResponse.ok) {
+    return new Response('Not found', {
+      status: 404,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex' },
+    })
   }
-
-  // WordPress dated permalinks
-  const dated = pathname.match(/^\/(\d{4})\/(\d{2})\/(\d{2})\/([a-z0-9-]+)\/?$/i)
-  if (dated) {
-    return (await articlePathBySlug(env, dated[4])) || `/other/${dated[4]}`
+  const headers = new Headers(indexResponse.headers)
+  headers.set('Cache-Control', 'no-cache')
+  headers.delete('content-length')
+  headers.delete('content-encoding')
+  const doc = await buildDocument(env, url, status, ctx)
+  if (doc.httpStatus) status = doc.httpStatus
+  if (status === 404) headers.set('X-Robots-Tag', 'noindex')
+  if (robots || doc.robots) headers.set('X-Robots-Tag', robots || doc.robots || 'noindex')
+  const rendered = applyPrerender(await indexResponse.text(), doc)
+  if (request.method === 'HEAD') {
+    return new Response(null, { status, headers })
   }
-
-  // Bare category → category listing
-  const bare = pathname.match(/^\/([a-z0-9-]+)\/?$/i)
-  if (bare) {
-    const key = bare[1].toLowerCase()
-    if (RESERVED_SLUGS.has(key)) return null
-    if (ARTICLE_CATEGORIES.has(key)) return `/category/${key}`
-    return (await articlePathBySlug(env, bare[1])) || `/other/${bare[1]}`
-  }
-
-  return null
+  return new Response(rendered, { status, headers })
 }
 
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
-      syncSchedule(env.DB).catch((err) => {
-        console.error('schedule sync failed', err)
-      }),
+      (async () => {
+        await syncSchedule(env.DB).catch((err) => {
+          console.error('schedule sync failed', err)
+        })
+        await publishDueScheduled(env).catch((err) => {
+          console.error('scheduled publish failed', err)
+        })
+        await getF1Standings(env.DB).catch((err) => {
+          console.error('f1 standings refresh failed', err)
+        })
+        for (const series of STANDINGS_SERIES) {
+          await getSeriesStandings(env.DB, series).catch((err) => {
+            console.error(`standings refresh failed for ${series}`, err)
+          })
+        }
+      })(),
     )
   },
 
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url)
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    try {
+      return await routeRequest(request, env, ctx)
+    } catch (err) {
+      if (!isD1QuotaError(err)) throw err
+      const url = new URL(request.url)
+      if (url.pathname.startsWith('/api/')) {
+        return new Response(JSON.stringify({ error: 'Busy, try again tomorrow' }), {
+          status: 503,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+        })
+      }
+      return servePlainShell(request, env)
+    }
+  },
+}
+
+function isD1QuotaError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  return /exceeded D1|daily row read limit/i.test(message)
+}
+
+/** HTML shell with no prerender query, so a spent D1 cap does not become Error 1101. */
+async function servePlainShell(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  const index = await env.ASSETS.fetch(new Request(new URL('/index.html', url.origin).toString()))
+  const headers = new Headers(index.headers)
+  headers.set('Cache-Control', 'no-store')
+  headers.set('Content-Type', 'text/html; charset=utf-8')
+  if (request.method === 'HEAD') return new Response(null, { status: 503, headers })
+  if (!index.ok) {
+    return new Response('Busy, try again tomorrow', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
+  }
+  return new Response(index.body, { status: 503, headers })
+}
+
+async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url)
 
     // Serve uploaded images from R2 (works locally and in production)
     if (
@@ -139,7 +178,12 @@ export default {
       return new Response(object.body, { status: 200, headers })
     }
 
-    const apiResponse = await handleApi(request, env, url)
+    if (request.method === 'GET' || request.method === 'HEAD') {
+      const image = await handleWordpressImage(request, url, ctx)
+      if (image) return image
+    }
+
+    const apiResponse = await handleApi(request, env, url, ctx)
     if (apiResponse) return apiResponse
 
     if (
@@ -153,15 +197,101 @@ export default {
       return feed
     }
 
-    if (request.method === 'GET' || request.method === 'HEAD') {
-      const target = await resolveLegacyRedirect(url.pathname, env)
-      if (target) {
-        const dest = new URL(target, url.origin)
-        dest.search = url.search
-        return redirect(dest.toString())
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return env.ASSETS.fetch(request)
+    }
+
+    const scheme = inboundScheme(request, url)
+    const origin = canonicalSiteOrigin(url, scheme) ?? url.origin
+
+    if (url.pathname === '/sitemap.xml' || url.pathname === '/sitemap.xml/') {
+      if (canonicalSiteOrigin(url, scheme)) {
+        return redirect(absolute(origin, '/sitemap.xml', ''))
+      }
+      const cacheKey = new Request(new URL('/sitemap.xml', origin).toString(), { method: 'GET' })
+      const hit = await caches.default.match(cacheKey)
+      if (hit) {
+        if (request.method === 'HEAD') return new Response(null, { status: hit.status, headers: hit.headers })
+        return hit
+      }
+      const xml = await buildSitemap(env)
+      const headers = {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+      }
+      const response = new Response(xml, { status: 200, headers })
+      ctx.waitUntil(
+        caches.default.put(cacheKey, response.clone()).catch((err) => {
+          console.error('sitemap cache', err)
+        }),
+      )
+      if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
+      return response
+    }
+
+    if (hasShareQuery(url) || isRetiredWordPress(url.pathname)) {
+      return gone()
+    }
+
+    const decision = await legacyDecisionFor(url.pathname, env)
+    if (decision.type === 'redirect') {
+      return redirect(absolute(origin, decision.to, url.search))
+    }
+    if (decision.type === 'missing') {
+      if (canonicalSiteOrigin(url, scheme)) {
+        return redirect(absolute(origin, normalizePath(url.pathname), url.search))
+      }
+      return serveShell(request, env, 404, undefined, ctx)
+    }
+
+    if (isStaticAsset(url.pathname)) {
+      const asset = await env.ASSETS.fetch(request)
+      if (asset.ok || asset.status === 304) {
+        if (canonicalSiteOrigin(url, scheme)) {
+          await asset.body?.cancel()
+          return redirect(absolute(origin, url.pathname, url.search))
+        }
+        return asset
+      }
+      await asset.body?.cancel()
+    }
+
+    const path = normalizePath(url.pathname)
+    if (path !== url.pathname) {
+      return redirect(absolute(origin, path, url.search))
+    }
+
+    const shell = shellDecision(path)
+    if (shell.type === 'shell') {
+      if (canonicalSiteOrigin(url, scheme)) return redirect(absolute(origin, path, url.search))
+      const robots = path === '/admin' || path.startsWith('/admin/') ? 'noindex, nofollow' : undefined
+      return serveShell(request, env, 200, robots, ctx)
+    }
+
+    if (shell.type === 'article') {
+      const row = await findArticle(env, shell.slug)
+      const preview = url.searchParams.get('preview') === 'true'
+      if (row) {
+        const folder = (row.category || 'other').trim() || 'other'
+        const canonical = articlePublicPath(folder, row.slug)
+        const same = decodePath(path) === `/${folder}/${row.slug}`
+        if (row.status === 'published' && !same) {
+          return redirect(absolute(origin, canonical, url.search))
+        }
+        if (same && (row.status === 'published' || preview)) {
+          if (canonicalSiteOrigin(url, scheme)) return redirect(absolute(origin, path, url.search))
+          return serveShell(request, env, 200, undefined, ctx)
+        }
       }
     }
 
-    return env.ASSETS.fetch(request)
-  },
+    if (canonicalSiteOrigin(url, scheme)) return redirect(absolute(origin, path, url.search))
+    return serveShell(request, env, 404, undefined, ctx)
+}
+
+async function legacyDecisionFor(pathname: string, env: Env) {
+  const slug = legacyLookupSlug(pathname)
+  const row = slug ? await findArticle(env, slug) : null
+  const dest = row?.status === 'published' ? articlePublicPath(row.category, row.slug) : null
+  return legacyDecision(pathname, (candidate) => (candidate === slug ? dest : null))
 }

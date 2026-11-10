@@ -63,7 +63,11 @@ export default function QuizzesPage() {
               <Link to={`/quiz/${quiz.slug}`} className="block relative aspect-[16/10] overflow-hidden bg-gray-100 dark:bg-white/10">
                 <img
                   src={quizCoverImage(quiz.category, quiz.featuredImage)}
-                  alt=""
+                  alt={quiz.title}
+                  width={1280}
+                  height={720}
+                  loading="lazy"
+                  decoding="async"
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 />
                 <div className="absolute top-3 left-3">

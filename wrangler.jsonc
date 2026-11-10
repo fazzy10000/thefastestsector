@@ -2,15 +2,15 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "thefastestsector",
   "compatibility_date": "2026-04-12",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": true,
   "main": "worker/index.ts",
   // With @cloudflare/vite-plugin, Vite builds client + Worker together.
   // Do not set assets.directory here — the plugin points deploy at the client build output.
   "assets": {
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/media/*", "/rss.xml"]
+    "run_worker_first": true
   },
   // Serves the Worker on the brand domain once the zone is on Cloudflare
   // and nameservers have been switched away from WordPress.com.
@@ -36,7 +36,7 @@
     "GA_PROPERTY_ID": "487144338"
   },
   "triggers": {
-    "crons": ["0 6 * * 1"]
+    "crons": ["0 6 * * *"]
   },
   "observability": {
     "enabled": true

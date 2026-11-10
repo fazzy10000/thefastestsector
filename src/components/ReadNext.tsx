@@ -6,6 +6,7 @@ import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import type { Article } from '../lib/types'
 import { Clock, ArrowRight } from 'lucide-react'
 import { articlePath } from '../lib/articlePath'
+import StoryImage from './StoryImage'
 
 interface Props {
   current: Article
@@ -76,7 +77,7 @@ export default function ReadNext({ current }: Props) {
           >
             {article.featuredImage && (
               <div className="aspect-[16/10] overflow-hidden">
-                <img
+                <StoryImage
                   src={article.featuredImage}
                   alt={article.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"

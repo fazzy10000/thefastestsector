@@ -45,15 +45,7 @@ import {
   ClipboardCheck,
 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
-
-function slugify(text: string) {
-  return text
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .trim()
-}
+import { slugify, slugifyDraft } from '../../lib/slug'
 
 type ArticleStatus = Article['status']
 
@@ -620,7 +612,8 @@ export default function ArticleEditor() {
             <input
               type="text"
               value={slug}
-              onChange={(e) => setSlug(e.target.value)}
+              onChange={(e) => setSlug(slugifyDraft(e.target.value))}
+              onBlur={(e) => setSlug(slugify(e.target.value))}
               className="flex-1 px-2 py-1 text-gray-600 bg-gray-50 border border-gray-200 rounded text-sm focus:outline-none focus:border-primary"
             />
           </div>

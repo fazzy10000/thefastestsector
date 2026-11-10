@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, CheckCircle2, RotateCcw, XCircle } from 'lucide-react'
-import { FLAG_QUESTIONS } from '../../data/gameContent'
+import { useGamesContent } from '../../hooks/useGamesContent'
 import { flagEmojiFromCountryCode } from '../../lib/countryFlags'
 
 export default function FlagSprintGame() {
@@ -9,9 +9,12 @@ export default function FlagSprintGame() {
   const [picked, setPicked] = useState<number | null>(null)
   const [score, setScore] = useState(0)
   const [finished, setFinished] = useState(false)
+  const { content } = useGamesContent()
+  const game = content.games.find((g) => g.id === 'flag-sprint')
+  const questions = content.flagQuestions
 
-  const q = FLAG_QUESTIONS[idx]
-  const total = FLAG_QUESTIONS.length
+  const q = questions[idx]
+  const total = questions.length
 
   const pick = (optionIndex: number) => {
     if (picked !== null) return
@@ -49,10 +52,10 @@ export default function FlagSprintGame() {
         All games
       </Link>
 
-      <h1 className="text-2xl font-black text-text-primary dark:text-white mb-2">Flag Sprint</h1>
-      <p className="text-sm text-text-secondary dark:text-white/60 mb-8">
-        Which country hosts this Grand Prix? Ten flags, no pit wall help.
-      </p>
+      <h1 className="text-2xl font-black text-text-primary dark:text-white mb-2">
+        {game?.title ?? 'Flag Sprint'}
+      </h1>
+      <p className="text-sm text-text-secondary dark:text-white/60 mb-8">{game?.intro}</p>
 
       {!finished && q && (
         <div className="rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 p-8">

@@ -18,7 +18,7 @@ import { normalizeCategory } from '../src/lib/normalizeCategory'
 import { isArticleCategory } from '../src/lib/articlePath'
 import { ensureScheduleTable, readScheduleSnapshot, syncSchedule } from './schedule/sync'
 import { sortEventsChronologically, withStatus } from './schedule/status'
-import { STANDINGS_SERIES, getSeriesStandings } from './standings'
+import { STANDINGS_SERIES, readStoredStandings } from './standings'
 import type { StandingsSeries } from './standings/types'
 import {
   ANALYTICS_TIME_ZONE,
@@ -26,6 +26,10 @@ import {
   isKnownBotUserAgent,
   normalizeSource,
 } from '../src/lib/analyticsRules'
+import { sanitizeGamesContent } from '../src/data/gameContent'
+import { claimSlug, cleanStoredContent, SlugRejected } from './articleStore'
+import { ARTICLE_ROW_BY_SLUG } from './articleSql'
+import { cachedResolvePillar } from './pillarPages'
 
 /** Extract article slug from public paths: /{category}/{slug} or legacy /article/{slug}. */
 function articleSlugFromPath(pagePath: string): string {
@@ -168,7 +172,10 @@ function normalizeExternalUrl(raw: string): string {
   return `https://${value}`
 }
 
+let editorColumnsReady = false
+
 async function ensureArticleEditorColumns(env: Env) {
+  if (editorColumnsReady) return
   try {
     await env.DB.prepare(`ALTER TABLE articles ADD COLUMN editor TEXT NOT NULL DEFAULT ''`).run()
   } catch {
@@ -194,6 +201,7 @@ async function ensureArticleEditorColumns(env: Env) {
   } catch {
     // column already exists
   }
+  editorColumnsReady = true
 }
 
 let passwordResetsReady = false
@@ -317,6 +325,7 @@ async function ensureStatsAdsTables(env: Env) {
       body TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending',
       visitor_id TEXT NOT NULL DEFAULT '',
+      parent_id TEXT NOT NULL DEFAULT '',
       created_at INTEGER NOT NULL,
       reviewed_at INTEGER,
       reviewed_by TEXT NOT NULL DEFAULT ''
@@ -350,13 +359,12 @@ async function ensureStatsAdsTables(env: Env) {
       // column already exists
     }
   }
-  // No moderation queue — surface any leftover pending comments as approved
   try {
     await env.DB.prepare(
-      `UPDATE article_comments SET status = 'approved' WHERE status = 'pending'`,
+      `ALTER TABLE article_comments ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''`,
     ).run()
   } catch {
-    // table may not exist yet on first create path
+    // column already exists
   }
   statsAdsTablesReady = true
 }
@@ -369,6 +377,7 @@ type CommentRow = {
   body: string
   status: string
   visitor_id: string
+  parent_id: string | null
   created_at: number
   reviewed_at: number | null
   reviewed_by: string
@@ -378,6 +387,7 @@ function mapComment(row: CommentRow, opts?: { includeEmail?: boolean }) {
   return {
     id: row.id,
     articleId: row.article_id,
+    parentId: row.parent_id || null,
     authorName: row.author_name,
     ...(opts?.includeEmail ? { authorEmail: row.author_email } : {}),
     body: row.body,
@@ -422,7 +432,31 @@ function mapAd(row: AdRow) {
   }
 }
 
+let teamApplicationsReady = false
+
+async function ensureTeamApplicationsTable(env: Env) {
+  if (teamApplicationsReady) return
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS team_applications (
+      id TEXT PRIMARY KEY,
+      first_name TEXT NOT NULL,
+      last_name TEXT NOT NULL,
+      email TEXT NOT NULL,
+      instagram TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL,
+      why TEXT NOT NULL,
+      portfolio_url TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'new',
+      created_at INTEGER NOT NULL
+    )`,
+  ).run()
+  teamApplicationsReady = true
+}
+
+let teamPageTableReady = false
+
 async function ensureTeamPageTable(env: Env) {
+  if (teamPageTableReady) return
   await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS team_page_members (
       id TEXT PRIMARY KEY,
@@ -454,6 +488,7 @@ async function ensureTeamPageTable(env: Env) {
   } catch {
     // index may already exist
   }
+  teamPageTableReady = true
 }
 
 type TeamPageMemberRow = {
@@ -545,7 +580,35 @@ function normalizeTeamPersonName(name: string): string {
   return name.replace(/\s*\|\s*.*$/, '').trim().toLowerCase()
 }
 
-async function publishDueScheduled(env: Env) {
+function escapeEmailHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function applicationReplyHtml(firstName: string, message: string): string {
+  const name = escapeEmailHtml(firstName.trim() || 'there')
+  const body = escapeEmailHtml(message).replace(/\n/g, '<br>')
+  return `<!DOCTYPE html>
+<html>
+<body style="margin:0;background:#f4f4f5;font-family:Georgia,serif;">
+  <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px;">
+    <table width="560" style="max-width:560px;background:#ffffff;border-radius:16px;padding:32px;">
+      <tr><td>
+        <p style="margin:0 0 16px;font-family:Arial,sans-serif;font-size:12px;letter-spacing:0.12em;text-transform:uppercase;color:#c8102e;font-weight:700;">The Fastest Sector</p>
+        <p style="margin:0 0 16px;font-size:16px;color:#1a1a1a;">Hi ${name},</p>
+        <p style="margin:0;font-size:16px;line-height:1.7;color:#1a1a1a;">${body}</p>
+        <p style="margin:28px 0 0;font-size:14px;color:#666;">The Fastest Sector</p>
+      </td></tr>
+    </table>
+  </td></tr></table>
+</body>
+</html>`
+}
+
+export async function publishDueScheduled(env: Env) {
   const now = Date.now()
   await env.DB.prepare(
     `UPDATE articles SET status = 'published', published_at = scheduled_at, updated_at = ?
@@ -555,7 +618,12 @@ async function publishDueScheduled(env: Env) {
     .run()
 }
 
-export async function handleApi(request: Request, env: Env, url: URL): Promise<Response | null> {
+export async function handleApi(
+  request: Request,
+  env: Env,
+  url: URL,
+  ctx?: Pick<ExecutionContext, 'waitUntil'>,
+): Promise<Response | null> {
   if (!url.pathname.startsWith('/api/')) return null
 
   const path = url.pathname
@@ -568,23 +636,22 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
     await ensureTeamPageTable(env)
     await ensureScheduleTable(env.DB)
 
-    // --- Public race calendar (D1 snapshot; Worker cron refreshes weekly) ---
+    // --- Public race calendar (D1 snapshot; the daily cron refreshes it) ---
     if (path === '/api/schedule' && method === 'GET') {
       const snapshot = await readScheduleSnapshot(env.DB)
-      // Lazy first sync when the snapshot is empty (local/dev or fresh D1)
-      if (snapshot.events.length === 0) {
-        const synced = await syncSchedule(env.DB)
-        return json({
-          events: withStatus(synced.events),
-          syncedAt: synced.syncedAt,
-          sources: synced.sources,
-        })
-      }
       return json({
         events: withStatus(sortEventsChronologically(snapshot.events)),
         syncedAt: snapshot.syncedAt,
         sources: snapshot.sources,
       })
+    }
+
+    if (path === '/api/pillar' && method === 'GET') {
+      const requestPath = (url.searchParams.get('path') || '/').split('?')[0]
+      const normalized = requestPath.startsWith('/') ? requestPath : `/${requestPath}`
+      const view = await cachedResolvePillar(env, normalized, ctx)
+      if (!view) return json({ error: 'Not found' }, { status: 404 })
+      return json(view, { headers: { 'Cache-Control': 'public, max-age=300' } })
     }
 
     // --- Public championship standings for non-F1 series (F1 comes from Jolpica in the browser) ---
@@ -593,16 +660,13 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       if (!series || !STANDINGS_SERIES.includes(series)) {
         return json({ error: 'Unknown series' }, { status: 400 })
       }
-      try {
-        const { data, stale } = await getSeriesStandings(env.DB, series)
-        return json(
-          { ...data, stale },
-          { headers: { 'Cache-Control': 'public, max-age=300' } },
-        )
-      } catch (err) {
-        console.error(`standings unavailable for ${series}`, err)
-        return json({ error: 'Standings are not available right now' }, { status: 502 })
-      }
+      const data = await readStoredStandings(env.DB, series)
+      if (!data) return json({ error: 'Standings are not available right now' }, { status: 502 })
+      const stale = Date.now() - data.fetchedAt >= 60 * 60 * 1000
+      return json(
+        { ...data, stale },
+        { headers: { 'Cache-Control': 'public, max-age=300' } },
+      )
     }
 
     if (path === '/api/schedule/refresh' && method === 'POST') {
@@ -1009,7 +1073,115 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       return json({ ok: true, email, status: 'unsubscribed' })
     }
 
+    if (path === '/api/join' && method === 'GET') {
+      const auth = await requireUser(request, env, 'manage_users')
+      if ('error' in auth) return auth.error
+      await ensureTeamApplicationsTable(env)
+      const { results } = await env.DB.prepare(
+        `SELECT id, first_name, last_name, email, instagram, role, why, portfolio_url, status, created_at
+         FROM team_applications ORDER BY created_at DESC LIMIT 200`,
+      ).all<{
+        id: string
+        first_name: string
+        last_name: string
+        email: string
+        instagram: string
+        role: string
+        why: string
+        portfolio_url: string
+        status: string
+        created_at: number
+      }>()
+      return json({
+        applications: (results ?? []).map((row) => ({
+          id: row.id,
+          firstName: row.first_name,
+          lastName: row.last_name,
+          email: row.email,
+          instagram: row.instagram,
+          role: row.role,
+          why: row.why,
+          portfolioUrl: row.portfolio_url,
+          status: row.status,
+          createdAt: row.created_at,
+        })),
+      })
+    }
+
+    const joinReply = path.match(/^\/api\/join\/([^/]+)\/reply$/)
+    if (joinReply && method === 'POST') {
+      const auth = await requireUser(request, env, 'manage_users')
+      if ('error' in auth) return auth.error
+      const apiKey = env.RESEND_API_KEY
+      if (!apiKey) {
+        return json({ error: 'Email sending is not configured.' }, { status: 503 })
+      }
+      const body = await parseJson<{ subject?: string; message?: string }>(request)
+      const subject = (body?.subject || '').trim().slice(0, 200)
+      const message = (body?.message || '').trim().slice(0, 8000)
+      if (!subject || !message) return json({ error: 'Subject and message are required' }, { status: 400 })
+      await ensureTeamApplicationsTable(env)
+      const applicant = await env.DB.prepare(
+        `SELECT first_name, email FROM team_applications WHERE id = ?`,
+      )
+        .bind(joinReply[1])
+        .first<{ first_name: string; email: string }>()
+      if (!applicant) return json({ error: 'Not found' }, { status: 404 })
+      const from = env.NEWSLETTER_FROM || 'The Fastest Sector <noreply@thefastestsector.com>'
+      const sent = await sendTransactionalEmail({
+        apiKey,
+        from,
+        to: applicant.email,
+        subject,
+        html: applicationReplyHtml(applicant.first_name, message),
+      })
+      if (!('ok' in sent && sent.ok)) {
+        return json(
+          { error: 'error' in sent ? sent.error : 'Failed to send email' },
+          { status: 'error' in sent ? sent.status : 502 },
+        )
+      }
+      return json({ ok: true, to: applicant.email })
+    }
+
+    const joinStatus = path.match(/^\/api\/join\/([^/]+)$/)
+    if (joinStatus && method === 'PATCH') {
+      const auth = await requireUser(request, env, 'manage_users')
+      if ('error' in auth) return auth.error
+      const body = await parseJson<{ status?: string }>(request)
+      const status = body?.status === 'reviewed' || body?.status === 'new' ? body.status : ''
+      if (!status) return json({ error: 'Status must be new or reviewed' }, { status: 400 })
+      await ensureTeamApplicationsTable(env)
+      const updated = await env.DB.prepare(
+        `UPDATE team_applications SET status = ? WHERE id = ?`,
+      )
+        .bind(status, joinStatus[1])
+        .run()
+      if (!updated.meta.changes) return json({ error: 'Not found' }, { status: 404 })
+      return json({ ok: true, status })
+    }
+
+    if (joinStatus && method === 'DELETE') {
+      const auth = await requireUser(request, env, 'manage_users')
+      if ('error' in auth) return auth.error
+      await ensureTeamApplicationsTable(env)
+      const existing = await env.DB.prepare(
+        `SELECT status FROM team_applications WHERE id = ?`,
+      )
+        .bind(joinStatus[1])
+        .first<{ status: string }>()
+      if (!existing) return json({ error: 'Not found' }, { status: 404 })
+      if (existing.status !== 'reviewed') {
+        return json({ error: 'Review the application before deleting it' }, { status: 409 })
+      }
+      await env.DB.prepare(`DELETE FROM team_applications WHERE id = ? AND status = 'reviewed'`)
+        .bind(joinStatus[1])
+        .run()
+      return json({ ok: true })
+    }
+
     if (path === '/api/join' && method === 'POST') {
+      await ensureTeamApplicationsTable(env)
       const body = await parseJson<{
         firstName?: string
         lastName?: string
@@ -1277,7 +1449,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
          FROM articles a
          LEFT JOIN (
            SELECT article_slug AS slug, COUNT(*) AS views
-           FROM page_views WHERE article_slug != '' GROUP BY article_slug
+           FROM page_views WHERE article_slug != '' AND created_at >= ? GROUP BY article_slug
          ) v ON v.slug = a.slug
          LEFT JOIN (
            SELECT article_id, COUNT(*) AS likes FROM article_likes GROUP BY article_id
@@ -1293,7 +1465,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
          ORDER BY views DESC, a.published_at DESC
          LIMIT ?`,
       )
-        .bind(limit)
+        .bind(Date.now() - 90 * 24 * 60 * 60 * 1000, limit)
         .all<{
           id: string
           title: string
@@ -1435,7 +1607,6 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
 
     // --- Articles ---
     if (path === '/api/articles' && method === 'GET') {
-      await publishDueScheduled(env)
       const status = url.searchParams.get('status')
       const category = url.searchParams.get('category')
       const authorId = url.searchParams.get('authorId')
@@ -1445,9 +1616,10 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       const fields = url.searchParams.get('fields') || 'summary'
       const page = Math.max(1, Number(url.searchParams.get('page') || '1') || 1)
       const rawLimit = url.searchParams.get('limit')
-      // Default 0 = return all (legacy). Cap page size when paginating.
-      const limit = rawLimit !== null ? Math.min(100, Math.max(0, Number(rawLimit) || 0)) : 0
       const staff = await getSessionUser(request, env)
+      // A missing public limit used to return every article. Staff can still pass a higher limit.
+      const requested = rawLimit !== null ? Math.min(100, Math.max(0, Number(rawLimit) || 0)) : 0
+      const limit = !staff && requested === 0 ? 24 : requested
       const clauses: string[] = []
       const binds: unknown[] = []
       if (!staff) {
@@ -1585,6 +1757,14 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       }
       const articleId = id()
       const now = Date.now()
+      let slug: string
+      try {
+        slug = await claimSlug(env, articleId, String(body.slug), null)
+      } catch (err) {
+        if (err instanceof SlugRejected) return json({ error: err.message }, { status: 400 })
+        throw err
+      }
+      const content = await cleanStoredContent(env, String(body.content || ''))
       await env.DB.prepare(
         `INSERT INTO articles
          (id, title, slug, excerpt, content, featured_image, category, content_type, tags_json,
@@ -1595,9 +1775,9 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         .bind(
           articleId,
           String(body.title),
-          String(body.slug),
+          slug,
           String(body.excerpt || ''),
-          String(body.content || ''),
+          content,
           String(body.featuredImage || ''),
           String(body.category || 'formula-1'),
           String(body.contentType || 'news'),
@@ -1622,10 +1802,9 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
 
     const articleBySlug = path.match(/^\/api\/articles\/by-slug\/([^/]+)$/)
     if (articleBySlug && method === 'GET') {
-      await publishDueScheduled(env)
-      const slug = decodeURIComponent(articleBySlug[1])
+      const slug = decodeURIComponent(articleBySlug[1]).toLowerCase()
       const staff = await getSessionUser(request, env)
-      const row = await env.DB.prepare('SELECT * FROM articles WHERE slug = ?')
+      const row = await env.DB.prepare(ARTICLE_ROW_BY_SLUG)
         .bind(slug)
         .first<ArticleRow>()
       if (!row) return json({ error: 'Not found' }, { status: 404 })
@@ -1717,6 +1896,7 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         email?: string
         body?: string
         visitorId?: string
+        parentId?: string
       }>(request)
       const authorName = String(body?.name || '')
         .trim()
@@ -1745,6 +1925,20 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
         .first<{ id: string }>()
       if (!article) return json({ error: 'Not found' }, { status: 404 })
 
+      // Replies are one level deep: replying to a reply joins the same thread.
+      let parentId = ''
+      const requestedParent = String(body?.parentId || '').slice(0, 64)
+      if (requestedParent) {
+        const parent = await env.DB.prepare(
+          `SELECT id, parent_id FROM article_comments
+           WHERE id = ? AND article_id = ? AND status = 'approved'`,
+        )
+          .bind(requestedParent, articleId)
+          .first<{ id: string; parent_id: string | null }>()
+        if (!parent) return json({ error: 'The comment you replied to no longer exists' }, { status: 400 })
+        parentId = parent.parent_id || parent.id
+      }
+
       const hourAgo = Date.now() - 3_600_000
       const recent = await env.DB.prepare(
         `SELECT COUNT(*) AS count FROM article_comments
@@ -1760,16 +1954,17 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       const now = Date.now()
       await env.DB.prepare(
         `INSERT INTO article_comments
-         (id, article_id, author_name, author_email, body, status, visitor_id, created_at, reviewed_at, reviewed_by)
-         VALUES (?, ?, ?, ?, ?, 'approved', ?, ?, NULL, '')`,
+         (id, article_id, author_name, author_email, body, status, visitor_id, parent_id, created_at, reviewed_at, reviewed_by)
+         VALUES (?, ?, ?, ?, ?, 'approved', ?, ?, ?, NULL, '')`,
       )
-        .bind(commentId, articleId, authorName, authorEmail, commentBody, visitorId, now)
+        .bind(commentId, articleId, authorName, authorEmail, commentBody, visitorId, parentId, now)
         .run()
       return json({
         ok: true,
         comment: {
           id: commentId,
           articleId,
+          parentId: parentId || null,
           authorName,
           body: commentBody,
           status: 'approved',
@@ -1877,11 +2072,24 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
           }
         }
 
+        let nextSlug = existing.slug
+        if (body.slug !== undefined) {
+          try {
+            nextSlug = await claimSlug(env, articleId, String(body.slug), existing.slug)
+          } catch (err) {
+            if (err instanceof SlugRejected) return json({ error: err.message }, { status: 400 })
+            throw err
+          }
+        }
+        const nextContent =
+          body.content !== undefined
+            ? await cleanStoredContent(env, String(body.content))
+            : existing.content
         const next = {
           title: body.title !== undefined ? String(body.title) : existing.title,
-          slug: body.slug !== undefined ? String(body.slug) : existing.slug,
+          slug: nextSlug,
           excerpt: body.excerpt !== undefined ? String(body.excerpt) : existing.excerpt,
-          content: body.content !== undefined ? String(body.content) : existing.content,
+          content: nextContent,
           featured_image:
             body.featuredImage !== undefined ? String(body.featuredImage) : existing.featured_image,
           category: body.category !== undefined ? String(body.category) : existing.category,
@@ -2493,6 +2701,36 @@ export async function handleApi(request: Request, env: Env, url: URL): Promise<R
       return json({
         member: mapTeamPageMember(row, teamMemberArticleCount(row, articleCounts)),
       })
+    }
+
+    // --- Games (the three built-in games, plus Flag Sprint questions and the fan poll) ---
+    if (path === '/api/games' && (method === 'GET' || method === 'PUT')) {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS games_content (
+          id TEXT PRIMARY KEY,
+          data_json TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`,
+      ).run()
+      if (method === 'PUT') {
+        const auth = await requireUser(request, env, 'manage_quizzes')
+        if ('error' in auth) return auth.error
+        const body = await parseJson<unknown>(request)
+        const content = sanitizeGamesContent(body)
+        const now = Date.now()
+        await env.DB.prepare(
+          `INSERT INTO games_content (id, data_json, updated_at) VALUES ('live', ?, ?)
+           ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at`,
+        )
+          .bind(JSON.stringify(content), now)
+          .run()
+        return json({ content, updatedAt: now })
+      }
+      const row = await env.DB.prepare(
+        `SELECT data_json, updated_at FROM games_content WHERE id = 'live'`,
+      ).first<{ data_json: string; updated_at: number }>()
+      const content = row ? sanitizeGamesContent(parseJsonValue(row.data_json, null)) : sanitizeGamesContent(null)
+      return json({ content, updatedAt: row?.updated_at ?? null })
     }
 
     // --- Quizzes ---
