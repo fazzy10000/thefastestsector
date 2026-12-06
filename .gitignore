@@ -33,6 +33,13 @@ Thumbs.db
 tmp-screenshots/
 body.txt
 
+# Playwright artifacts
+playwright-report/
+playwright-report-live/
+test-results/
+test-results-live/
+blob-report/
+
 
 # WP exports (PII)
 src/data/wp-subscribers-import.json

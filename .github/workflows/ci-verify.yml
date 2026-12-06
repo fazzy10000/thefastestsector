@@ -1,0 +1,125 @@
+name: CI Verify
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: 'Update and commit Linux Playwright visual snapshots to current branch'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Worker D1 & Playwright E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || '' }}
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: TypeScript project build check
+        run: npx tsc -b
+
+      - name: Lint codebase
+        run: npm run lint
+
+      - name: Unit, completeness gate & Worker D1 integration tests
+        run: npm test
+
+      - name: Update Playwright visual baselines (manual dispatch)
+        if: ${{ inputs.update_snapshots == true }}
+        run: |
+          npm run test:e2e:update-snapshots
+          if [[ -n "$(git status --porcelain e2e/)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add e2e/
+            git commit -m "chore(e2e): update Linux Playwright visual baselines"
+            git push
+          fi
+
+      - name: Run full Playwright E2E + visual regression suite
+        if: ${{ inputs.update_snapshots != true }}
+        run: npm run test:e2e
+
+      - name: Upload Playwright failure report & traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-local-failure-artifacts
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 14
+
+  cloudflare-preview:
+    name: Deploy & Verify Cloudflare Preview
+    needs: verify
+    if: ${{ vars.ENABLE_CF_PREVIEW == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build & upload Cloudflare Worker preview version
+        id: preview_upload
+        run: |
+          npm run build
+          ALIAS="pr-${{ github.event.pull_request.number || github.run_number }}"
+          OUTPUT=$(npx wrangler versions upload --preview-alias "$ALIAS" --var APP_ENV:preview 2>&1)
+          echo "$OUTPUT"
+          PREVIEW_URL=$(echo "$OUTPUT" | grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' | tail -n 1)
+          if [[ -z "$PREVIEW_URL" ]]; then
+            echo "Could not parse preview URL from wrangler versions upload output"
+            exit 1
+          fi
+          echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Run live Playwright verification against preview URL
+        env:
+          LIVE_BASE_URL: ${{ steps.preview_upload.outputs.preview_url }}
+        run: npm run test:live

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { Check, ExternalLink, Inbox, Mail, Shield, Trash2 } from 'lucide-react'
 import { api } from '../../lib/api'
@@ -352,6 +352,11 @@ export default function ApplicationsPage() {
               saving={savingId === selected.id}
               onMark={mark}
               onDelete={remove}
+              onReviewed={(id) =>
+                setApplications((rows) =>
+                  rows.map((item) => (item.id === id ? { ...item, status: 'reviewed' } : item)),
+                )
+              }
             />
           ) : null}
         </div>
@@ -374,11 +379,13 @@ function ApplicationDetail({
   saving,
   onMark,
   onDelete,
+  onReviewed,
 }: {
   row: Application
   saving: boolean
   onMark: (id: string, status: 'new' | 'reviewed') => void
   onDelete: (row: Application) => void
+  onReviewed: (id: string) => void
 }) {
   const links = portfolioLinks(row.portfolioUrl)
   const instagram = instagramHref(row.instagram)
@@ -492,16 +499,16 @@ function ApplicationDetail({
           </div>
         ) : null}
 
-        <ReplyForm row={row} />
+        <ReplyForm row={row} onReviewed={onReviewed} />
       </div>
     </article>
   )
 }
 
-function ReplyForm({ row }: { row: Application }) {
+function ReplyForm({ row, onReviewed }: { row: Application; onReviewed: (id: string) => void }) {
   const [subject, setSubject] = useState('Your application to The Fastest Sector')
   const [message, setMessage] = useState('')
-  const [sending, setSending] = useState(false)
+  const [sending, setSending] = useState<'mail' | 'review' | ''>('')
   const [notice, setNotice] = useState('')
   const [failed, setFailed] = useState(false)
 
@@ -512,30 +519,46 @@ function ReplyForm({ row }: { row: Application }) {
     setFailed(false)
   }, [row.id])
 
-  const send = async (event: FormEvent) => {
-    event.preventDefault()
-    if (!subject.trim() || !message.trim()) return
-    setSending(true)
+  const send = async (markReviewed: boolean) => {
+    if (!subject.trim() || !message.trim() || sending) return
+    setSending(markReviewed ? 'review' : 'mail')
     setNotice('')
     setFailed(false)
     try {
       await api(`/api/join/${row.id}/reply`, {
         method: 'POST',
-        body: JSON.stringify({ subject: subject.trim(), message: message.trim() }),
+        body: JSON.stringify({
+          subject: subject.trim(),
+          message: message.trim(),
+          markReviewed,
+        }),
       })
       setMessage('')
-      setFailed(false)
-      setNotice(`Sent from The Fastest Sector to ${row.email}`)
+      if (markReviewed) onReviewed(row.id)
+      setNotice(
+        markReviewed
+          ? `Sent to ${row.email} and marked reviewed`
+          : `Sent from The Fastest Sector to ${row.email}`,
+      )
     } catch (err) {
       setFailed(true)
       setNotice(err instanceof Error ? err.message : 'Could not send the email.')
     } finally {
-      setSending(false)
+      setSending('')
     }
   }
 
+  const busy = sending !== ''
+  const empty = !subject.trim() || !message.trim()
+
   return (
-    <form onSubmit={send} className="mt-8 pt-6 border-t border-gray-100 dark:border-white/10">
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        void send(true)
+      }}
+      className="mt-8 pt-6 border-t border-gray-100 dark:border-white/10"
+    >
       <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-1">Reply by email</h3>
       <p className="text-sm text-gray-500 dark:text-white/50 mb-4">
         Sends from The Fastest Sector to {row.email}.
@@ -563,11 +586,19 @@ function ReplyForm({ row }: { row: Application }) {
       <div className="flex flex-wrap items-center gap-3 mt-3">
         <button
           type="submit"
-          disabled={sending || !subject.trim() || !message.trim()}
+          disabled={busy || empty}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary text-white text-sm font-semibold hover:bg-primary-dark disabled:opacity-50"
         >
           <Mail className="w-4 h-4" />
-          {sending ? 'Sending…' : 'Send email'}
+          {sending === 'review' ? 'Sending…' : 'Send and mark reviewed'}
+        </button>
+        <button
+          type="button"
+          disabled={busy || empty}
+          onClick={() => void send(false)}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 dark:border-white/15 text-sm font-semibold text-gray-700 dark:text-white/80 hover:bg-gray-50 dark:hover:bg-white/10 disabled:opacity-50"
+        >
+          {sending === 'mail' ? 'Sending…' : 'Send email'}
         </button>
         {notice ? (
           <p className={`text-sm ${failed ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-300'}`}>{notice}</p>

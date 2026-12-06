@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, startTransition } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -45,9 +45,18 @@ import {
   ClipboardCheck,
 } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
+import { fromDatetimeLocalValue, toDatetimeLocalValue } from '../../lib/datetimeLocal'
 import { slugify, slugifyDraft } from '../../lib/slug'
 
 type ArticleStatus = Article['status']
+
+const ARTICLE_EDITOR_EXTENSIONS = [
+  StarterKit,
+  ImageExtension,
+  VideoExtension,
+  LinkExtension.configure({ openOnClick: false }),
+  Placeholder.configure({ placeholder: 'Start writing your article...' }),
+]
 
 export default function ArticleEditor() {
   const { id } = useParams<{ id: string }>()
@@ -103,17 +112,17 @@ export default function ArticleEditor() {
     options?: { auto?: boolean },
   ) => Promise<void>>(async () => {})
 
-  const editor = useEditor({
-    extensions: [
-      StarterKit,
-      ImageExtension,
-      VideoExtension,
-      LinkExtension.configure({ openOnClick: false }),
-      Placeholder.configure({ placeholder: 'Start writing your article...' }),
-    ],
-    content: '',
-    onUpdate: ({ editor }) => setContentHtml(editor.getHTML()),
-  })
+  const editor = useEditor(
+    {
+      extensions: ARTICLE_EDITOR_EXTENSIONS,
+      content: '',
+      onUpdate: ({ editor: ed }) => {
+        const html = ed.getHTML()
+        startTransition(() => setContentHtml(html))
+      },
+    },
+    [0],
+  )
 
   useEffect(() => {
     if (id) {
@@ -138,9 +147,9 @@ export default function ArticleEditor() {
           setFeatured(article.featured)
           setPublishedAt(article.publishedAt ?? null)
           setCreatedAt(article.createdAt ?? null)
-          if (article.scheduledAt) {
-            setScheduledAt(new Date(article.scheduledAt).toISOString().slice(0, 16))
-          }
+          setScheduledAt(
+            article.scheduledAt ? toDatetimeLocalValue(article.scheduledAt) : '',
+          )
           editor?.commands.setContent(article.content)
           setContentHtml(article.content)
         }
@@ -289,6 +298,15 @@ export default function ArticleEditor() {
     const nextEditorName =
       completingReview && !editorName.trim() && reviewerName ? reviewerName : editorName.trim()
 
+    const scheduledTimestamp =
+      finalStatus === 'scheduled' ? fromDatetimeLocalValue(scheduledAt) : null
+    if (finalStatus === 'scheduled' && scheduledTimestamp == null) {
+      if (!isAuto) setSaveError('Choose a date and time to schedule this article.')
+      savingRef.current = false
+      setSaving(false)
+      return
+    }
+
     // Manual saves create history entries; autosave does not (avoids flooding versions).
     if (!isAuto && isEditing && id) {
       const editedBy = user?.email || user?.displayName || 'demo'
@@ -300,10 +318,6 @@ export default function ArticleEditor() {
         editedAt: now,
       })
     }
-
-    const scheduledTimestamp = finalStatus === 'scheduled' && scheduledAt
-      ? new Date(scheduledAt).getTime()
-      : null
 
     const preserveLiveStatus =
       !canPublish && (status === 'published' || status === 'scheduled')
@@ -879,6 +893,7 @@ export default function ArticleEditor() {
               </h3>
               <input
                 type="datetime-local"
+                step={1}
                 value={scheduledAt}
                 onChange={(e) => setScheduledAt(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm text-gray-700 focus:outline-none focus:border-primary"

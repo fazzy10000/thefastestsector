@@ -36,7 +36,6 @@ const RESERVED_SLUGS = new Set([
   'icons.svg',
   'robots.txt',
   'sitemap.xml',
-  'rss.xml',
 ])
 
 /** Category folder used in article URLs: /{category}/{slug}. `news` is a hub, not an article folder. */
@@ -108,10 +107,17 @@ export function inboundScheme(request: Request, url: URL): 'http' | 'https' {
   return url.protocol === 'http:' ? 'http' : 'https'
 }
 
-/** https://thefastestsector.com when the request used http or www. Null on the apex and on localhost. */
-export function canonicalSiteOrigin(url: URL, scheme?: 'http' | 'https'): string | null {
+/** https://thefastestsector.com when the request used http or www. Null on the apex, localhost, staging, and preview workers.dev. */
+export function canonicalSiteOrigin(
+  url: URL,
+  scheme?: 'http' | 'https',
+  appEnv?: string,
+): string | null {
   const host = url.hostname.toLowerCase()
-  if (host.endsWith('.workers.dev')) return CANONICAL_ORIGIN
+  if (appEnv === 'staging' || host === `staging.${CANONICAL_HOST}`) return null
+  if (host.endsWith('.workers.dev')) {
+    return appEnv === 'preview' ? null : CANONICAL_ORIGIN
+  }
   if (host !== CANONICAL_HOST && host !== `www.${CANONICAL_HOST}`) return null
   const used = scheme ?? (url.protocol === 'http:' ? 'http' : 'https')
   if (used === 'https' && host === CANONICAL_HOST) return null

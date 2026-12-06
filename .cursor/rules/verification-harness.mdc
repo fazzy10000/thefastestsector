@@ -1,0 +1,23 @@
+---
+description: Multi-layer verification, route manifest parity, Worker D1 contracts, and anti-stubbing guardrails.
+alwaysApply: true
+---
+
+# Verification Harness Guardrails
+
+Every multi-file UI, routing, or Worker backend change must preserve end-to-end verification parity across all four layers:
+
+1. **Route Completeness Parity (`src/App.tsx` <-> `e2e/route-manifest.ts`)**
+   - Whenever adding, renaming, or removing a `<Route path="...">` in `src/App.tsx`, update `e2e/route-manifest.ts` with a concrete `samplePath`, `expectedLandmarks`, `expectedHeading`, auth metadata, and tags, and ensure it is exercised by Playwright (`e2e/local/`).
+   - `src/__tests__/completeness.test.ts` enforces 100% route parity on every `npm test` run.
+
+2. **Real Worker + D1 Integration & Shared Zod Contracts**
+   - Any new or modified endpoint in `worker/api.ts`, routing rule in `worker/routing.ts` / `worker/index.ts`, or SQL query against D1 must be covered by real `workerd` + D1 integration tests in `worker/__integration__/` (`npm run test:worker`).
+   - Keep runtime payload schemas in `src/lib/contracts.ts` (`zod`) in sync with `worker/api.ts` responses and `src/lib/types.ts`.
+
+3. **Zero Test Weakening or Silent Skipping**
+   - Never commit `.only(`, unapproved `.skip(`, commented-out assertions, or stubbed mocks that bypass real D1/Worker logic.
+   - Never run `npm run test:e2e:update-snapshots` or overwrite visual/ARIA baselines unless intentional UI changes were requested and verified.
+
+4. **Mandatory Pre-Completion Verification**
+   - Before declaring multi-file frontend, Worker, or schema tasks complete, run `npm run verify` (`tsc -b && npm run lint && npm test && npm run test:e2e`) and resolve any TypeScript, ESLint, unit, Worker D1, console/pageerror, `5xx`, broken-image, overflow, or landmark failures.

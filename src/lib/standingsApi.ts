@@ -29,13 +29,83 @@ export interface StandingsData {
 
 const F1_BASE = 'https://api.jolpi.ca/ergast/f1'
 
-async function fetchF1Json(url: string): Promise<any> {
+interface JolpicaDriverStandingRaw {
+  position: string
+  points: string
+  wins: string
+  Driver: {
+    givenName: string
+    familyName: string
+    nationality: string
+    code?: string
+  }
+  Constructors?: { name: string }[]
+}
+
+interface JolpicaConstructorStandingRaw {
+  position: string
+  points: string
+  wins: string
+  Constructor: {
+    name: string
+    nationality: string
+  }
+}
+
+interface JolpicaStandingsPayload {
+  MRData?: {
+    StandingsTable?: {
+      season?: string
+      round?: string
+      StandingsLists?: {
+        DriverStandings?: JolpicaDriverStandingRaw[]
+        ConstructorStandings?: JolpicaConstructorStandingRaw[]
+      }[]
+    }
+  }
+}
+
+interface JolpicaRaceResultRaw {
+  position: string
+  positionText?: string
+  status?: string
+  Time?: { time?: string }
+  Driver?: {
+    code?: string
+    givenName?: string
+    familyName?: string
+  }
+  Constructor?: {
+    name?: string
+  }
+}
+
+interface JolpicaLastResultsPayload {
+  MRData?: {
+    RaceTable?: {
+      Races?: {
+        raceName: string
+        date: string
+        Circuit?: {
+          circuitName?: string
+          Location?: {
+            locality?: string
+            country?: string
+          }
+        }
+        Results?: JolpicaRaceResultRaw[]
+      }[]
+    }
+  }
+}
+
+async function fetchF1Json<T>(url: string): Promise<T> {
   const headers = { Accept: 'application/json', 'User-Agent': 'TheFastestSector/1.0 (+https://thefastestsector.com)' }
   let status = 0
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 800 * attempt))
     const res = await fetch(url, { headers })
-    if (res.ok) return res.json()
+    if (res.ok) return (await res.json()) as T
     status = res.status
     await res.body?.cancel()
     if (status !== 429 && status !== 503) break
@@ -44,8 +114,12 @@ async function fetchF1Json(url: string): Promise<any> {
 }
 
 export async function fetchF1Standings(): Promise<StandingsData> {
-  const driverJson = await fetchF1Json(`${F1_BASE}/current/driverstandings/?format=json`)
-  const constructorJson = await fetchF1Json(`${F1_BASE}/current/constructorstandings/?format=json`)
+  const driverJson = await fetchF1Json<JolpicaStandingsPayload>(
+    `${F1_BASE}/current/driverstandings/?format=json`,
+  )
+  const constructorJson = await fetchF1Json<JolpicaStandingsPayload>(
+    `${F1_BASE}/current/constructorstandings/?format=json`,
+  )
 
   const driverList =
     driverJson?.MRData?.StandingsTable?.StandingsLists?.[0]?.DriverStandings ?? []
@@ -55,7 +129,7 @@ export async function fetchF1Standings(): Promise<StandingsData> {
   const season = driverJson?.MRData?.StandingsTable?.season ?? ''
   const round = driverJson?.MRData?.StandingsTable?.round ?? ''
 
-  const drivers: DriverRow[] = driverList.map((d: any) => ({
+  const drivers: DriverRow[] = driverList.map((d) => ({
     position: Number(d.position),
     name: `${d.Driver.givenName} ${d.Driver.familyName}`,
     team: d.Constructors?.[0]?.name ?? '',
@@ -65,7 +139,7 @@ export async function fetchF1Standings(): Promise<StandingsData> {
     code: d.Driver.code ?? '',
   }))
 
-  const constructors: ConstructorRow[] = constructorList.map((c: any) => ({
+  const constructors: ConstructorRow[] = constructorList.map((c) => ({
     position: Number(c.position),
     name: c.Constructor.name,
     nationality: c.Constructor.nationality,
@@ -127,14 +201,14 @@ export async function fetchF1LastRaceResults(): Promise<LastRaceResult> {
   const res = await fetch(`${F1_BASE}/current/last/results.json`)
   if (!res.ok) throw new Error('Failed to fetch F1 race results')
 
-  const json = (await res.json()) as any
+  const json = (await res.json()) as JolpicaLastResultsPayload
   const race = json?.MRData?.RaceTable?.Races?.[0]
   if (!race) throw new Error('No F1 race results returned')
 
   const locality = race.Circuit?.Location?.locality ?? ''
   const country = race.Circuit?.Location?.country ?? ''
 
-  const rows = (race.Results ?? []).slice(0, 3).map((r: any) => {
+  const rows = (race.Results ?? []).slice(0, 3).map((r) => {
     const position = Number(r.position)
     let gap = r.status ?? ''
     if (position === 1 && r.Time?.time) gap = 'Winner'

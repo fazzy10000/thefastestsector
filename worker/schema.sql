@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS articles (
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status);
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
 CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at);
+CREATE INDEX IF NOT EXISTS idx_articles_status_published_at ON articles(status, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_articles_created_at ON articles(created_at);
 
 -- Previous slugs, so a renamed article 301s from the URL Google already knows.
@@ -209,6 +210,13 @@ CREATE INDEX IF NOT EXISTS idx_page_views_day ON page_views(day);
 CREATE INDEX IF NOT EXISTS idx_page_views_created ON page_views(created_at);
 CREATE INDEX IF NOT EXISTS idx_page_views_path ON page_views(path);
 CREATE INDEX IF NOT EXISTS idx_page_views_slug ON page_views(article_slug);
+
+-- Shared staff stats result. Recomputed at most every 6 hours instead of scanning page_views per visit.
+CREATE TABLE IF NOT EXISTS stats_snapshots (
+  cache_key TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  stored_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS article_likes (
   id TEXT PRIMARY KEY,

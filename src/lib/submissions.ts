@@ -11,7 +11,6 @@ export type ContactPayload = {
 export type NewsletterPayload = {
   email: string
   source: 'footer' | 'home' | 'sector-sweep' | 'navbar'
-  edition?: string
 }
 
 export type JoinPayload = {
@@ -41,7 +40,6 @@ export async function submitNewsletter(payload: NewsletterPayload) {
     body: JSON.stringify({
       email: payload.email.trim().toLowerCase(),
       source: payload.source,
-      edition: payload.edition || 'all',
     }),
   })
   return { ok: true as const, demo: false }

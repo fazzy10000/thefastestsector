@@ -1,6 +1,5 @@
 import { handleApi, publishDueScheduled } from './api'
 import type { Env } from './env'
-import { handleRss } from './rss'
 import { applyPrerender, buildDocument } from './prerender'
 import { buildSitemap } from './sitemap'
 import {
@@ -21,6 +20,7 @@ import { STANDINGS_SERIES, getSeriesStandings } from './standings'
 import { getF1Standings } from './standings/f1'
 import { handleWordpressImage } from './wordpressImage'
 import { ARTICLE_BY_SLUG, ARTICLE_REDIRECT_BY_SLUG } from './articleSql'
+import { purgePublicTags, readPublicCache, storePublicCache } from './publicCache'
 
 function redirect(to: string): Response {
   return new Response(null, {
@@ -91,18 +91,29 @@ async function serveShell(
   if (request.method === 'HEAD') {
     return new Response(null, { status, headers })
   }
-  return new Response(rendered, { status, headers })
+  return storePublicCache(request, url, new Response(rendered, { status, headers }), env)
 }
 
+/** Race calendar and standings refresh. Article publish runs on every cron. */
+const DAILY_SYNC_CRON = '0 6 * * *'
+
 export default {
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const dailySync = controller.cron === DAILY_SYNC_CRON
     ctx.waitUntil(
       (async () => {
+        const published = await publishDueScheduled(env).catch((err) => {
+          console.error('scheduled publish failed', err)
+          return false
+        })
+        if (published) {
+          await purgePublicTags(env, ['articles', 'sitemap']).catch((err) => {
+            console.error('article cache purge failed', err)
+          })
+        }
+        if (!dailySync) return
         await syncSchedule(env.DB).catch((err) => {
           console.error('schedule sync failed', err)
-        })
-        await publishDueScheduled(env).catch((err) => {
-          console.error('scheduled publish failed', err)
         })
         await getF1Standings(env.DB).catch((err) => {
           console.error('f1 standings refresh failed', err)
@@ -112,25 +123,42 @@ export default {
             console.error(`standings refresh failed for ${series}`, err)
           })
         }
+        await purgePublicTags(env, ['schedule']).catch((err) => {
+          console.error('schedule cache purge failed', err)
+        })
       })(),
     )
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const forceNoIndex = env.APP_ENV === 'preview' || env.APP_ENV === 'staging'
     try {
-      return await routeRequest(request, env, ctx)
+      const response = await routeRequest(request, env, ctx)
+      return forceNoIndex ? withPreviewRobots(response) : response
     } catch (err) {
       if (!isD1QuotaError(err)) throw err
       const url = new URL(request.url)
       if (url.pathname.startsWith('/api/')) {
-        return new Response(JSON.stringify({ error: 'Busy, try again tomorrow' }), {
+        const res = new Response(JSON.stringify({ error: 'Busy, try again tomorrow' }), {
           status: 503,
           headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
         })
+        return forceNoIndex ? withPreviewRobots(res) : res
       }
-      return servePlainShell(request, env)
+      const shell = await servePlainShell(request, env)
+      return forceNoIndex ? withPreviewRobots(shell) : shell
     }
   },
+}
+
+function withPreviewRobots(response: Response): Response {
+  const headers = new Headers(response.headers)
+  headers.set('X-Robots-Tag', 'noindex, nofollow')
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
 }
 
 function isD1QuotaError(err: unknown): boolean {
@@ -155,8 +183,27 @@ async function servePlainShell(request: Request, env: Env): Promise<Response> {
   return new Response(index.body, { status: 503, headers })
 }
 
+/** Pages and article APIs publish due stories. The cron still publishes them if nobody visits. */
+function requestPublishesDueArticles(url: URL, method: string): boolean {
+  if (method !== 'GET' && method !== 'HEAD') return false
+  const path = url.pathname
+  if (path.startsWith('/media/') || path.startsWith('/assets/')) return false
+  if (path.startsWith('/api/')) return path === '/api/articles' || path.startsWith('/api/articles/')
+  if (path === '/sitemap.xml' || path === '/sitemap.xml/') return true
+  if (/\.[a-zA-Z0-9]+$/.test(path)) return false
+  return true
+}
+
 async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
   const url = new URL(request.url)
+  const cached = await readPublicCache(request, url)
+  if (cached) return cached
+
+  if (requestPublishesDueArticles(url, request.method)) {
+    await publishDueScheduled(env).catch((err) => {
+      console.error('scheduled publish failed', err)
+    })
+  }
 
     // Serve uploaded images from R2 (works locally and in production)
     if (
@@ -184,49 +231,27 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
     }
 
     const apiResponse = await handleApi(request, env, url, ctx)
-    if (apiResponse) return apiResponse
-
-    if (
-      (request.method === 'GET' || request.method === 'HEAD') &&
-      (url.pathname === '/rss.xml' || url.pathname === '/rss.xml/')
-    ) {
-      const feed = await handleRss(env)
-      if (request.method === 'HEAD') {
-        return new Response(null, { status: feed.status, headers: feed.headers })
-      }
-      return feed
-    }
+    if (apiResponse) return storePublicCache(request, url, apiResponse, env)
 
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return env.ASSETS.fetch(request)
     }
 
     const scheme = inboundScheme(request, url)
-    const origin = canonicalSiteOrigin(url, scheme) ?? url.origin
+    const canonicalOrigin = canonicalSiteOrigin(url, scheme, env.APP_ENV)
+    const origin = canonicalOrigin ?? url.origin
 
     if (url.pathname === '/sitemap.xml' || url.pathname === '/sitemap.xml/') {
-      if (canonicalSiteOrigin(url, scheme)) {
+      if (canonicalOrigin) {
         return redirect(absolute(origin, '/sitemap.xml', ''))
       }
-      const cacheKey = new Request(new URL('/sitemap.xml', origin).toString(), { method: 'GET' })
-      const hit = await caches.default.match(cacheKey)
-      if (hit) {
-        if (request.method === 'HEAD') return new Response(null, { status: hit.status, headers: hit.headers })
-        return hit
-      }
       const xml = await buildSitemap(env)
-      const headers = {
-        'Content-Type': 'application/xml; charset=utf-8',
-        'Cache-Control': 'public, max-age=3600',
-      }
-      const response = new Response(xml, { status: 200, headers })
-      ctx.waitUntil(
-        caches.default.put(cacheKey, response.clone()).catch((err) => {
-          console.error('sitemap cache', err)
-        }),
-      )
-      if (request.method === 'HEAD') return new Response(null, { status: 200, headers })
-      return response
+      const response = new Response(xml, {
+        status: 200,
+        headers: { 'Content-Type': 'application/xml; charset=utf-8' },
+      })
+      if (request.method === 'HEAD') return new Response(null, { status: 200, headers: response.headers })
+      return storePublicCache(request, url, response, env)
     }
 
     if (hasShareQuery(url) || isRetiredWordPress(url.pathname)) {
@@ -238,7 +263,7 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
       return redirect(absolute(origin, decision.to, url.search))
     }
     if (decision.type === 'missing') {
-      if (canonicalSiteOrigin(url, scheme)) {
+      if (canonicalOrigin) {
         return redirect(absolute(origin, normalizePath(url.pathname), url.search))
       }
       return serveShell(request, env, 404, undefined, ctx)
@@ -247,7 +272,7 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
     if (isStaticAsset(url.pathname)) {
       const asset = await env.ASSETS.fetch(request)
       if (asset.ok || asset.status === 304) {
-        if (canonicalSiteOrigin(url, scheme)) {
+        if (canonicalOrigin) {
           await asset.body?.cancel()
           return redirect(absolute(origin, url.pathname, url.search))
         }
@@ -263,7 +288,7 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
 
     const shell = shellDecision(path)
     if (shell.type === 'shell') {
-      if (canonicalSiteOrigin(url, scheme)) return redirect(absolute(origin, path, url.search))
+      if (canonicalOrigin) return redirect(absolute(origin, path, url.search))
       const robots = path === '/admin' || path.startsWith('/admin/') ? 'noindex, nofollow' : undefined
       return serveShell(request, env, 200, robots, ctx)
     }
@@ -279,13 +304,13 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
           return redirect(absolute(origin, canonical, url.search))
         }
         if (same && (row.status === 'published' || preview)) {
-          if (canonicalSiteOrigin(url, scheme)) return redirect(absolute(origin, path, url.search))
+          if (canonicalOrigin) return redirect(absolute(origin, path, url.search))
           return serveShell(request, env, 200, undefined, ctx)
         }
       }
     }
 
-    if (canonicalSiteOrigin(url, scheme)) return redirect(absolute(origin, path, url.search))
+    if (canonicalOrigin) return redirect(absolute(origin, path, url.search))
     return serveShell(request, env, 404, undefined, ctx)
 }
 

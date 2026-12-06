@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
@@ -9,5 +9,6 @@ export default defineConfig({
     setupFiles: ['./src/__tests__/setup.ts'],
     css: false,
     include: ['src/**/*.test.{ts,tsx}', 'worker/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, 'worker/__integration__/**', 'e2e/**'],
   },
 })

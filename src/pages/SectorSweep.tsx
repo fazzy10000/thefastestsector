@@ -1,48 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { CheckCircle, Mail, ChevronRight, Loader2 } from 'lucide-react'
+import { CheckCircle, ChevronRight, Loader2 } from 'lucide-react'
 import SEO from '../components/SEO'
 import { submitNewsletter } from '../lib/submissions'
 
-const EDITIONS = [
-  {
-    title: 'F1 Edition',
-    desc: 'F1 Sector Sweep',
-    sub: 'The Monthly Motorsport Digest',
-    series: 'Formula 1',
-    color: 'bg-red-600',
-    edition: 'f1',
-  },
-  {
-    title: 'Feeder Series Edition',
-    desc: 'Feeder Series Sweep',
-    sub: 'F2, F3, F4 & Beyond',
-    series: 'Feeder Series',
-    color: 'bg-emerald-700',
-    edition: 'feeder-series',
-  },
-  {
-    title: 'IndyCar Edition',
-    desc: 'IndyCar Sweep',
-    sub: 'Open-Wheel American Racing',
-    series: 'IndyCar',
-    color: 'bg-indigo-800',
-    edition: 'indycar',
-  },
-  {
-    title: 'Formula E Edition',
-    desc: 'Formula E Sweep',
-    sub: 'Electric. Global. Fast.',
-    series: 'Formula E',
-    color: 'bg-sky-600',
-    edition: 'formula-e',
-  },
-]
-
 const BENEFITS = [
-  'Top stories & in-depth analysis',
-  'Exclusives',
-  'Technical deep dives and data',
+  'Top stories and flashbacks',
+  'A language corner',
+  'Highlighting women in motorsport',
   'Delivered straight to your inbox every month',
 ]
 
@@ -52,7 +17,6 @@ export default function SectorSweep() {
   const [subscribed, setSubscribed] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const [selectedEdition, setSelectedEdition] = useState('all')
 
   useEffect(() => {
     if (!location.hash) return
@@ -72,7 +36,6 @@ export default function SectorSweep() {
       await submitNewsletter({
         email,
         source: 'sector-sweep',
-        edition: selectedEdition,
       })
       setSubscribed(true)
     } catch {
@@ -142,47 +105,13 @@ export default function SectorSweep() {
         </div>
       </section>
 
-      <section id="latest" className="max-w-5xl mx-auto px-4 pb-12 scroll-mt-28">
-        <h2 className="text-xl font-black text-text-primary dark:text-white mb-2">
+      <section id="latest" className="max-w-3xl mx-auto px-4 pb-12 scroll-mt-28">
+        <h2 className="text-xl font-black text-center text-text-primary dark:text-white mb-2">
           Latest Edition
         </h2>
-        <p className="text-sm text-text-secondary dark:text-white/60 mb-6">
-          Pick a series edition to subscribe, or jump into the latest coverage below.
+        <p className="text-sm text-center text-text-secondary dark:text-white/60 mb-6">
+          Jump into the latest coverage from across the motorsport world below.
         </p>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-          {EDITIONS.map((ed) => (
-            <div
-              key={ed.title}
-              className="bg-white dark:bg-white/5 rounded-xl overflow-hidden hover:shadow-md transition-shadow"
-            >
-              <div className={`${ed.color} p-4 text-white`}>
-                <p className="text-xs font-bold uppercase tracking-wider opacity-80">{ed.series}</p>
-                <p className="font-black text-lg">{ed.desc}</p>
-                <p className="text-xs opacity-70">{ed.sub}</p>
-              </div>
-              <div className="p-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedEdition(ed.edition)
-                    document.getElementById('subscribe')?.scrollIntoView({ behavior: 'smooth' })
-                    window.setTimeout(
-                      () => document.querySelector<HTMLInputElement>('input[type="email"]')?.focus(),
-                      400,
-                    )
-                  }}
-                  className="w-full flex items-center justify-between text-xs font-bold uppercase tracking-wider text-primary hover:underline"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Mail className="w-3.5 h-3.5" />
-                    Subscribe
-                  </span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
         <div className="bg-white dark:bg-white/5 rounded-xl border border-gray-200 dark:border-white/10 p-6 text-center">
           <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-2">This month</p>
           <h3 className="text-lg font-black text-text-primary dark:text-white mb-2">

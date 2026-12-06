@@ -12,11 +12,11 @@ export default function SearchPage() {
   const [params, setParams] = useSearchParams()
   const query = params.get('q') || ''
   const page = Math.max(1, Number(params.get('page') || '1') || 1)
-  const { articles, meta, loading, fetchArticles } = useArticles()
+  const { articles, loading, fetchArticles } = useArticles()
 
   useEffect(() => {
     if (!query) return
-    void fetchArticles({ status: 'published', q: query, page, limit: PAGE_SIZE })
+    void fetchArticles({ status: 'published', q: query, page, limit: PAGE_SIZE + 1 })
   }, [fetchArticles, query, page])
 
   const setPage = (p: number) => {
@@ -40,7 +40,7 @@ export default function SearchPage() {
         <div className="h-1 w-16 bg-primary mt-2 rounded-full" />
         {query && !loading && (
           <p className="text-sm text-text-secondary dark:text-white/50 mt-3">
-            {meta.total} result{meta.total === 1 ? '' : 's'}
+            {articles.length > PAGE_SIZE ? `${PAGE_SIZE}+` : articles.length} result{articles.length === 1 ? '' : 's'}
           </p>
         )}
       </div>
@@ -54,14 +54,15 @@ export default function SearchPage() {
       ) : (
         <>
           <div className="grid md:grid-cols-2 gap-6">
-            {articles.map((article) => (
+            {articles.slice(0, PAGE_SIZE).map((article) => (
               <ArticleCard key={article.id} article={article} />
             ))}
           </div>
           <Pagination
             className="mt-8"
             page={page}
-            total={meta.total}
+            hasMore={articles.length > PAGE_SIZE}
+            total={0}
             pageSize={PAGE_SIZE}
             onChange={setPage}
           />

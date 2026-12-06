@@ -28,6 +28,7 @@ import {
 } from '../src/lib/analyticsRules'
 import { sanitizeGamesContent } from '../src/data/gameContent'
 import { claimSlug, cleanStoredContent, SlugRejected } from './articleStore'
+import { purgePublicTags } from './publicCache'
 import { ARTICLE_ROW_BY_SLUG } from './articleSql'
 import { cachedResolvePillar } from './pillarPages'
 
@@ -172,6 +173,10 @@ function normalizeExternalUrl(raw: string): string {
   return `https://${value}`
 }
 
+async function purgeSitemapCache(env: Env): Promise<void> {
+  await purgePublicTags(env, ['articles', 'sitemap'])
+}
+
 let editorColumnsReady = false
 
 async function ensureArticleEditorColumns(env: Env) {
@@ -201,6 +206,9 @@ async function ensureArticleEditorColumns(env: Env) {
   } catch {
     // column already exists
   }
+  await env.DB.prepare(
+    `CREATE INDEX IF NOT EXISTS idx_articles_status_published_at ON articles(status, published_at DESC)`,
+  ).run()
   editorColumnsReady = true
 }
 
@@ -344,6 +352,11 @@ async function ensureStatsAdsTables(env: Env) {
       created_at INTEGER NOT NULL
     )`),
     env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_article_shares_article ON article_shares(article_id)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS stats_snapshots (
+      cache_key TEXT PRIMARY KEY,
+      body TEXT NOT NULL,
+      stored_at INTEGER NOT NULL
+    )`),
   ])
   // Columns added after the table first shipped — safe no-ops when they already exist
   for (const column of [
@@ -367,6 +380,37 @@ async function ensureStatsAdsTables(env: Env) {
     // column already exists
   }
   statsAdsTablesReady = true
+}
+
+const STATS_SNAPSHOT_MS = 6 * 60 * 60 * 1000
+
+function statsSnapshotKey(url: URL): string {
+  const params = new URLSearchParams(url.searchParams)
+  params.sort()
+  const search = params.toString()
+  return search ? `${url.pathname}?${search}` : url.pathname
+}
+
+/** One saved stats result for every region. The first open in 6 hours does the scan. */
+async function readStatsSnapshot(env: Env, url: URL): Promise<Response | null> {
+  const row = await env.DB.prepare(
+    `SELECT body, stored_at FROM stats_snapshots WHERE cache_key = ?`,
+  )
+    .bind(statsSnapshotKey(url))
+    .first<{ body: string; stored_at: number }>()
+  if (!row || Date.now() - row.stored_at > STATS_SNAPSHOT_MS) return null
+  return json(JSON.parse(row.body), { headers: { 'Cache-Control': 'private, no-store' } })
+}
+
+async function saveStatsSnapshot(env: Env, url: URL, payload: unknown): Promise<Response> {
+  const body = JSON.stringify(payload)
+  await env.DB.prepare(
+    `INSERT INTO stats_snapshots (cache_key, body, stored_at) VALUES (?, ?, ?)
+     ON CONFLICT(cache_key) DO UPDATE SET body = excluded.body, stored_at = excluded.stored_at`,
+  )
+    .bind(statsSnapshotKey(url), body, Date.now())
+    .run()
+  return json(payload, { headers: { 'Cache-Control': 'private, no-store' } })
 }
 
 type CommentRow = {
@@ -608,14 +652,23 @@ function applicationReplyHtml(firstName: string, message: string): string {
 </html>`
 }
 
-export async function publishDueScheduled(env: Env) {
+export async function publishDueScheduled(env: Env): Promise<boolean> {
   const now = Date.now()
+  const due = await env.DB.prepare(
+    `SELECT id FROM articles
+     WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ?
+     LIMIT 1`,
+  )
+    .bind(now)
+    .first<{ id: string }>()
+  if (!due) return false
   await env.DB.prepare(
     `UPDATE articles SET status = 'published', published_at = scheduled_at, updated_at = ?
      WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ?`,
   )
     .bind(now, now)
     .run()
+  return true
 }
 
 export async function handleApi(
@@ -654,10 +707,11 @@ export async function handleApi(
       return json(view, { headers: { 'Cache-Control': 'public, max-age=300' } })
     }
 
-    // --- Public championship standings for non-F1 series (F1 comes from Jolpica in the browser) ---
+    // --- Public championship standings (cached D1 snapshots for F1 + feeder/other series) ---
     if (path === '/api/standings' && method === 'GET') {
-      const series = url.searchParams.get('series') as StandingsSeries | null
-      if (!series || !STANDINGS_SERIES.includes(series)) {
+      const rawSeries = url.searchParams.get('series')
+      const series = rawSeries === 'formula-1' ? 'f1' : rawSeries
+      if (!series || (series !== 'f1' && !STANDINGS_SERIES.includes(series as StandingsSeries))) {
         return json({ error: 'Unknown series' }, { status: 400 })
       }
       const data = await readStoredStandings(env.DB, series)
@@ -1016,16 +1070,16 @@ export async function handleApi(
       if (!existing) {
         await env.DB.prepare(
           `INSERT INTO newsletter_subscribers (id, email, source, edition, status, created_at)
-           VALUES (?, ?, ?, ?, 'active', ?)`,
+           VALUES (?, ?, ?, 'all', 'active', ?)`,
         )
-          .bind(id(), email, body?.source || 'footer', body?.edition || 'all', Date.now())
+          .bind(id(), email, body?.source || 'footer', Date.now())
           .run()
       } else if (existing.status === 'unsubscribed') {
         // Re-subscribe after an unsubscribe
         await env.DB.prepare(
-          `UPDATE newsletter_subscribers SET status = 'active', source = ?, edition = ? WHERE id = ?`,
+          `UPDATE newsletter_subscribers SET status = 'active', source = ?, edition = 'all' WHERE id = ?`,
         )
-          .bind(body?.source || 'footer', body?.edition || 'all', existing.id)
+          .bind(body?.source || 'footer', existing.id)
           .run()
       }
       return json({ ok: true })
@@ -1116,9 +1170,10 @@ export async function handleApi(
       if (!apiKey) {
         return json({ error: 'Email sending is not configured.' }, { status: 503 })
       }
-      const body = await parseJson<{ subject?: string; message?: string }>(request)
+      const body = await parseJson<{ subject?: string; message?: string; markReviewed?: boolean }>(request)
       const subject = (body?.subject || '').trim().slice(0, 200)
       const message = (body?.message || '').trim().slice(0, 8000)
+      const markReviewed = body?.markReviewed === true
       if (!subject || !message) return json({ error: 'Subject and message are required' }, { status: 400 })
       await ensureTeamApplicationsTable(env)
       const applicant = await env.DB.prepare(
@@ -1141,7 +1196,12 @@ export async function handleApi(
           { status: 'error' in sent ? sent.status : 502 },
         )
       }
-      return json({ ok: true, to: applicant.email })
+      if (markReviewed) {
+        await env.DB.prepare(`UPDATE team_applications SET status = 'reviewed' WHERE id = ?`)
+          .bind(joinReply[1])
+          .run()
+      }
+      return json({ ok: true, to: applicant.email, status: markReviewed ? 'reviewed' : undefined })
     }
 
     const joinStatus = path.match(/^\/api\/join\/([^/]+)$/)
@@ -1264,6 +1324,8 @@ export async function handleApi(
       const auth = await requireUser(request, env, 'view_stats')
       if ('error' in auth) return auth.error
       await ensureStatsAdsTables(env)
+      const cachedStats = await readStatsSnapshot(env, url)
+      if (cachedStats) return cachedStats
       const days = Math.min(Math.max(Number(url.searchParams.get('days') || '30'), 1), 365)
       const since = Date.now() - days * 86_400_000
       const prevSince = since - days * 86_400_000
@@ -1342,7 +1404,7 @@ export async function handleApi(
         visitors: t?.visitors || 0,
         sessions: t?.sessions || 0,
       })
-      return json({
+      return saveStatsSnapshot(env, url, {
         days,
         totals: totalsOf(totals),
         prevTotals: totalsOf(prevTotals),
@@ -1368,6 +1430,8 @@ export async function handleApi(
       const auth = await requireUser(request, env, 'view_stats')
       if ('error' in auth) return auth.error
       await ensureStatsAdsTables(env)
+      const cachedStats = await readStatsSnapshot(env, url)
+      if (cachedStats) return cachedStats
       const daysRaw = url.searchParams.get('days')
       const days =
         daysRaw === null || daysRaw === '' || daysRaw === 'all'
@@ -1422,7 +1486,7 @@ export async function handleApi(
             first: number | null
           }>(),
         ])
-      return json({
+      return saveStatsSnapshot(env, url, {
         days,
         allTime: { views: allTime?.views || 0, visitors: allTime?.visitors || 0 },
         bestDay: bestDay || null,
@@ -1439,6 +1503,8 @@ export async function handleApi(
       const auth = await requireUser(request, env, 'view_stats')
       if ('error' in auth) return auth.error
       await ensureStatsAdsTables(env)
+      const cachedStats = await readStatsSnapshot(env, url)
+      if (cachedStats) return cachedStats
       const limit = Math.min(Math.max(Number(url.searchParams.get('limit') || '50'), 1), 200)
       const rows = await env.DB.prepare(
         `SELECT a.id, a.title, a.slug, a.category, a.status, a.published_at,
@@ -1478,7 +1544,7 @@ export async function handleApi(
           comments: number
           shares: number
         }>()
-      return json({
+      return saveStatsSnapshot(env, url, {
         articles: (rows.results || []).map((r) => ({
           id: r.id,
           title: r.title,
@@ -1664,8 +1730,7 @@ export async function handleApi(
         binds.push(baseName, baseName, baseName, baseName)
       }
       if (contentType === 'news') {
-        // Treat blank/legacy content_type as news (matches prior client filter)
-        clauses.push(`(content_type = 'news' OR content_type = '' OR content_type IS NULL)`)
+        clauses.push(`content_type = 'news'`)
       } else if (contentType) {
         clauses.push('content_type = ?')
         binds.push(contentType)
@@ -1678,10 +1743,16 @@ export async function handleApi(
         binds.push(like, like, like, like)
       }
       const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''
-      const countRow = await env.DB.prepare(`SELECT COUNT(*) AS total FROM articles${where}`)
-        .bind(...binds)
-        .first<{ total: number }>()
-      const total = Number(countRow?.total || 0)
+      // Public headline lists only need one page. Counting the archive reads every published row.
+      // Paginated screens pass count=1. Staff lists always count.
+      const wantsCount = Boolean(staff) || url.searchParams.get('count') === '1'
+      let total = 0
+      if (wantsCount) {
+        const countRow = await env.DB.prepare(`SELECT COUNT(*) AS total FROM articles${where}`)
+          .bind(...binds)
+          .first<{ total: number }>()
+        total = Number(countRow?.total || 0)
+      }
 
       // Lean list payload by default — full HTML content only when fields=full
       const selectCols =
@@ -1690,7 +1761,12 @@ export async function handleApi(
           : `SELECT id, title, slug, excerpt, '' AS content, featured_image, category, content_type,
              tags_json, author, author_id, editor, editor_id, reviewed_by, reviewed_by_id, reviewed_at,
              status, featured, scheduled_at, created_at, updated_at, published_at FROM articles`
-      let sql = selectCols + where + ' ORDER BY COALESCE(published_at, created_at) DESC'
+      // Published lists sort on the (status, published_at) index so LIMIT stops early.
+      // Staff lists still fall back to created_at when a draft has no publish time.
+      const orderBy = staff
+        ? ' ORDER BY COALESCE(published_at, created_at) DESC'
+        : ' ORDER BY published_at DESC'
+      let sql = selectCols + where + orderBy
       const listBinds = [...binds]
       if (limit > 0) {
         sql += ' LIMIT ? OFFSET ?'
@@ -1699,6 +1775,7 @@ export async function handleApi(
       const { results } = await env.DB.prepare(sql)
         .bind(...listBinds)
         .all<ArticleRow>()
+      if (!wantsCount) total = (results || []).length
 
       let counts:
         | {
@@ -1797,6 +1874,7 @@ export async function handleApi(
           body.publishedAt ?? null,
         )
         .run()
+      await purgeSitemapCache(env)
       return json({ id: articleId })
     }
 
@@ -2016,7 +2094,7 @@ export async function handleApi(
         if (!staff && row.status !== 'published') return json({ error: 'Not found' }, { status: 404 })
         return json({ article: mapArticle(row) })
       }
-      if (method === 'PATCH') {
+      if (method === 'PATCH' || method === 'PUT') {
         const auth = await requireUser(request, env, 'edit_own_article')
         if ('error' in auth) return auth.error
         const body = await parseJson<Record<string, unknown>>(request)
@@ -2045,7 +2123,8 @@ export async function handleApi(
         }
 
         let editor = body.editor !== undefined ? String(body.editor) : (existing.editor ?? '')
-        let editorId = body.editorId !== undefined ? String(body.editorId) : (existing.editor_id ?? '')
+        const editorId =
+          body.editorId !== undefined ? String(body.editorId) : (existing.editor_id ?? '')
         let reviewedBy =
           body.reviewedBy !== undefined ? String(body.reviewedBy) : (existing.reviewed_by ?? '')
         let reviewedById =
@@ -2141,6 +2220,7 @@ export async function handleApi(
             articleId,
           )
           .run()
+        await purgeSitemapCache(env)
         return json({ ok: true })
       }
       if (method === 'DELETE') {
@@ -2151,6 +2231,7 @@ export async function handleApi(
           env.DB.prepare('DELETE FROM seo_overrides WHERE article_id = ?').bind(articleId),
           env.DB.prepare('DELETE FROM articles WHERE id = ?').bind(articleId),
         ])
+        await purgeSitemapCache(env)
         return json({ ok: true })
       }
     }
@@ -2265,6 +2346,7 @@ export async function handleApi(
           body.linkedin || '',
         )
         .run()
+      await purgeSitemapCache(env)
       return json({ id: authorId })
     }
 
@@ -2273,6 +2355,7 @@ export async function handleApi(
       const auth = await requireUser(request, env, 'manage_authors')
       if ('error' in auth) return auth.error
       await env.DB.prepare('DELETE FROM authors WHERE id = ?').bind(authorMatch[1]).run()
+      await purgeSitemapCache(env)
       return json({ ok: true })
     }
 
@@ -2417,6 +2500,7 @@ export async function handleApi(
       const { results } = await env.DB.prepare(
         'SELECT * FROM team_page_members ORDER BY sort_order ASC, name ASC',
       ).all<TeamPageMemberRow>()
+      await purgeSitemapCache(env)
       return json({ members: (results || []).map(mapTeamPageMember) })
     }
 
@@ -2801,6 +2885,7 @@ export async function handleApi(
           Number(body.updatedAt) || now,
         )
         .run()
+      await purgeSitemapCache(env)
       return json({ id: quizId })
     }
 
@@ -2905,12 +2990,14 @@ export async function handleApi(
             quizId,
           )
           .run()
+        await purgeSitemapCache(env)
         return json({ ok: true })
       }
       if (method === 'DELETE') {
         const auth = await requireUser(request, env, 'manage_quizzes')
         if ('error' in auth) return auth.error
         await env.DB.prepare('DELETE FROM quizzes WHERE id = ?').bind(quizId).run()
+        await purgeSitemapCache(env)
         return json({ ok: true })
       }
     }
@@ -3244,7 +3331,7 @@ export async function handleApi(
           String(body?.subject || 'Untitled newsletter'),
           String(body?.previewText || ''),
           String(body?.content || ''),
-          String(body?.edition || 'all'),
+          'all',
           String(body?.status || 'draft'),
           Number(body?.recipientCount) || 0,
           Number(body?.createdAt) || now,
@@ -3359,7 +3446,7 @@ export async function handleApi(
             body?.subject !== undefined ? String(body.subject) : existing.subject,
             body?.previewText !== undefined ? String(body.previewText) : existing.preview_text,
             body?.content !== undefined ? String(body.content) : existing.content,
-            body?.edition !== undefined ? String(body.edition) : existing.edition,
+            'all',
             body?.status !== undefined ? String(body.status) : existing.status,
             body?.recipientCount !== undefined
               ? Number(body.recipientCount)
@@ -3518,6 +3605,7 @@ export async function handleApi(
       )
         .bind(JSON.stringify(body || DEFAULT_SETTINGS))
         .run()
+      await purgeSitemapCache(env)
       return json({ ok: true })
     }
 
@@ -3538,6 +3626,7 @@ export async function handleApi(
       )
         .bind(JSON.stringify(body || DEFAULT_SEO_SETTINGS))
         .run()
+      await purgeSitemapCache(env)
       return json({ ok: true })
     }
 
@@ -3599,6 +3688,8 @@ export async function handleApi(
 
     return json({ error: 'Not found' }, { status: 404 })
   } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    if (/exceeded D1|daily row read limit/i.test(message)) throw err
     console.error(err)
     return json(
       { error: err instanceof Error ? err.message : 'Internal server error' },

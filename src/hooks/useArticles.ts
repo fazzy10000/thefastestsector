@@ -29,6 +29,8 @@ export type FetchArticlesOpts = {
   q?: string
   /** summary (default) omits HTML content; full includes it */
   fields?: 'summary' | 'full'
+  /** Ask the server to count the full match set. Needed for pagination. */
+  includeTotal?: boolean
 }
 
 export function useArticles() {
@@ -50,6 +52,7 @@ export function useArticles() {
       if (opts?.contentType) params.set('contentType', opts.contentType)
       if (opts?.q) params.set('q', opts.q)
       if (opts?.fields) params.set('fields', opts.fields)
+      if (opts?.includeTotal) params.set('count', '1')
       const qs = params.toString()
       const data = await api<{
         articles: Article[]

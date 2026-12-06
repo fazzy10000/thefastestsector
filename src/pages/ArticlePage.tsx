@@ -193,7 +193,7 @@ export default function ArticlePage() {
 
   useEffect(() => {
     if (!article) return
-    void fetchArticles({ status: 'published', category: article.category, limit: 12 })
+    void fetchArticles({ status: 'published', category: article.category, limit: 24 })
   }, [fetchArticles, article?.category, article?.id])
 
   useEffect(() => {
@@ -294,6 +294,7 @@ export default function ArticlePage() {
   if (loading) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-16">
+        <h1 className="text-xl font-bold text-text-primary dark:text-white mb-4">Fetching article...</h1>
         <RacingLoader message="Fetching article..." />
       </div>
     )
@@ -452,7 +453,7 @@ export default function ArticlePage() {
             enabled={article.status === 'published' && !isPreview}
           />
 
-          <ReadNext current={article} />
+          <ReadNext current={article} pool={articles} />
         </article>
 
         {/* Sidebar */}

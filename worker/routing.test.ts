@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import type { Env } from './env'
+import worker from './index'
 import {
   canonicalSiteOrigin,
   hasShareQuery,
@@ -24,10 +26,74 @@ describe('canonical host', () => {
     )
   })
 
-  it('sends a workers.dev host to the apex', () => {
+  it('sends a production workers.dev host to the apex', () => {
     expect(canonicalSiteOrigin(new URL('https://thefastestsector.example.workers.dev/about'))).toBe(
       'https://thefastestsector.com',
     )
+    expect(
+      canonicalSiteOrigin(
+        new URL('https://thefastestsector.example.workers.dev/about'),
+        'https',
+        'production',
+      ),
+    ).toBe('https://thefastestsector.com')
+  })
+
+  it('keeps a preview workers.dev host on the preview origin', () => {
+    expect(
+      canonicalSiteOrigin(
+        new URL('https://pr-42-thefastestsector.example.workers.dev/about'),
+        'https',
+        'preview',
+      ),
+    ).toBeNull()
+  })
+
+  it('keeps the staging host on staging', () => {
+    expect(
+      canonicalSiteOrigin(new URL('https://staging.thefastestsector.com/about'), 'https', 'staging'),
+    ).toBeNull()
+    expect(canonicalSiteOrigin(new URL('https://staging.thefastestsector.com/about'))).toBeNull()
+  })
+
+  it('serves 200 with X-Robots-Tag noindex, nofollow on preview workers.dev instead of 301 redirecting', async () => {
+    const shellHtml =
+      '<!doctype html><html><head><title>TFS</title></head><body><div id="root"></div></body></html>'
+    const baseEnv: Env = {
+      ASSETS: {
+        fetch: async () =>
+          new Response(shellHtml, {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          }),
+      } as unknown as Fetcher,
+      DB: {} as D1Database,
+      IMAGES: {} as R2Bucket,
+      R2_PUBLIC_URL: 'https://example.r2.dev',
+      SESSION_SECRET: 'test-secret',
+    }
+
+    const ctx = {
+      waitUntil: () => {},
+      passThroughOnException: () => {},
+    } as unknown as ExecutionContext
+
+    const prodRes = await worker.fetch(
+      new Request('https://thefastestsector.example.workers.dev/about'),
+      baseEnv,
+      ctx,
+    )
+    expect(prodRes.status).toBe(301)
+    expect(prodRes.headers.get('Location')).toBe('https://thefastestsector.com/about')
+
+    const previewRes = await worker.fetch(
+      new Request('https://pr-42-thefastestsector.example.workers.dev/about'),
+      { ...baseEnv, APP_ENV: 'preview' },
+      ctx,
+    )
+    expect(previewRes.status).toBe(200)
+    expect(previewRes.headers.get('Location')).toBeNull()
+    expect(previewRes.headers.get('X-Robots-Tag')).toBe('noindex, nofollow')
   })
 
   it('leaves the apex and local dev alone', () => {

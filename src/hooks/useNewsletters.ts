@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '../lib/api'
 import type { NewsletterTemplate } from '../lib/newsletterHtml'
-import type { Newsletter, NewsletterEdition, NewsletterSubscriber } from '../lib/types'
+import type { Newsletter, NewsletterSubscriber } from '../lib/types'
 
 function uniqueByEmail(items: NewsletterSubscriber[]): NewsletterSubscriber[] {
   const seen = new Set<string>()
@@ -115,10 +115,8 @@ export function useNewsletters() {
   )
 
   const recipientsFor = useCallback(
-    (edition: NewsletterEdition, list: NewsletterSubscriber[] = subscribers) => {
-      const active = list.filter((s) => s.status === 'active')
-      if (edition === 'all') return active
-      return active.filter((s) => s.edition === edition || s.edition === 'all')
+    (list: NewsletterSubscriber[] = subscribers) => {
+      return list.filter((s) => s.status === 'active')
     },
     [subscribers],
   )
