@@ -2,15 +2,15 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "thefastestsector",
   "compatibility_date": "2026-04-12",
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": true,
   "main": "worker/index.ts",
   // With @cloudflare/vite-plugin, Vite builds client + Worker together.
   // Do not set assets.directory here — the plugin points deploy at the client build output.
   "assets": {
-    "not_found_handling": "single-page-application",
+    "not_found_handling": "none",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/media/*", "/rss.xml"]
+    "run_worker_first": true
   },
   // Serves the Worker on the brand domain once the zone is on Cloudflare
   // and nameservers have been switched away from WordPress.com.
@@ -33,12 +33,48 @@
     "NEWSLETTER_FROM": "The Fastest Sector <noreply@thefastestsector.com>",
     // GA4 property read by the admin stats page; the service account key is the
     // GA_SERVICE_ACCOUNT_JSON secret (wrangler secret put GA_SERVICE_ACCOUNT_JSON).
-    "GA_PROPERTY_ID": "487144338"
+    "GA_PROPERTY_ID": "487144338",
+    "CACHE_ZONE_ID": "eac5d61168487905ba30992d76834778"
   },
   "triggers": {
-    "crons": ["0 6 * * 1"]
+    "crons": ["*/5 * * * *", "0 6 * * *"]
   },
   "observability": {
     "enabled": true
+  },
+  // Staging is a full copy of the site with its own Worker, D1, and R2.
+  // Build with CLOUDFLARE_ENV=staging, then wrangler deploy (flattened config).
+  "env": {
+    "staging": {
+      "name": "thefastestsector-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [
+        { "pattern": "staging.thefastestsector.com", "custom_domain": true }
+      ],
+      "r2_buckets": [
+        { "binding": "IMAGES", "bucket_name": "tfs-images-staging" }
+      ],
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "thefastestsector-staging",
+          "database_id": "58a4bcac-aa15-4c75-a25a-3fc3ad4d33df"
+        }
+      ],
+      "vars": {
+        "R2_PUBLIC_URL": "https://staging.thefastestsector.com/media",
+        "NEWSLETTER_FROM": "The Fastest Sector Staging <noreply@thefastestsector.com>",
+        "APP_ENV": "staging"
+        // Intentionally omit GA_PROPERTY_ID and CACHE_ZONE_ID so staging
+        // cannot read live Analytics or purge the production cache zone.
+      },
+      "triggers": {
+        "crons": ["*/5 * * * *", "0 6 * * *"]
+      },
+      "observability": {
+        "enabled": true
+      }
+    }
   }
 }

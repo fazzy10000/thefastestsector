@@ -22,8 +22,10 @@ import MediaLibraryPage from './pages/admin/MediaLibraryPage'
 import AuthorManager from './pages/admin/AuthorManager'
 import MeetTheTeamPage from './pages/admin/MeetTheTeamPage'
 import TeamManager from './pages/admin/TeamManager'
+import ApplicationsPage from './pages/admin/ApplicationsPage'
 import ImportPage from './pages/admin/ImportPage'
 import QuizList from './pages/admin/QuizList'
+import GamesAdmin from './pages/admin/GamesAdmin'
 import QuizEditor from './pages/admin/QuizEditor'
 import SEODashboard from './pages/admin/SEODashboard'
 import SitemapPage from './pages/admin/SitemapPage'
@@ -47,6 +49,7 @@ import CorrectionsPolicy from './pages/CorrectionsPolicy'
 import Terms from './pages/Terms'
 import AuthorPage from './pages/AuthorPage'
 import TeamMemberPage from './pages/TeamMemberPage'
+import PillarPage from './pages/PillarPage'
 
 export default function App() {
   return (
@@ -80,6 +83,17 @@ export default function App() {
           <Route path="/interactive/:section" element={<InteractivePage />} />
           <Route path="/games" element={<GamesPage />} />
           <Route path="/games/:gameId" element={<GamesPage />} />
+          <Route path="/circuits/:slug" element={<PillarPage />} />
+          <Route path="/:series/drivers/:slug" element={<PillarPage />} />
+          <Route path="/:series/drivers" element={<PillarPage />} />
+          <Route path="/:series/teams/:slug" element={<PillarPage />} />
+          <Route path="/:series/teams" element={<PillarPage />} />
+          <Route path="/:series/races/:slug" element={<PillarPage />} />
+          <Route path="/:series/races" element={<PillarPage />} />
+          <Route path="/:series/standings" element={<PillarPage />} />
+          <Route path="/:series/calendar" element={<PillarPage />} />
+          <Route path="/:series/archive/:year" element={<PillarPage />} />
+          <Route path="/:series" element={<PillarPage />} />
           <Route path="/:category/:slug" element={<ArticlePage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
@@ -106,6 +120,7 @@ export default function App() {
           <Route path="/admin/image-tools" element={<MediaLibraryPage />} />
           <Route path="/admin/authors" element={<AuthorManager />} />
           <Route path="/admin/meet-the-team" element={<MeetTheTeamPage />} />
+          <Route path="/admin/applications" element={<ApplicationsPage />} />
           <Route path="/admin/team" element={<TeamManager />} />
           <Route path="/admin/seo" element={<SEODashboard />} />
           <Route path="/admin/sitemap" element={<SitemapPage />} />
@@ -116,6 +131,7 @@ export default function App() {
           <Route path="/admin/newsletter/edit/:id" element={<NewsletterEditor />} />
           <Route path="/admin/import" element={<ImportPage />} />
           <Route path="/admin/quizzes" element={<QuizList />} />
+          <Route path="/admin/games" element={<GamesAdmin />} />
           <Route path="/admin/quiz/new" element={<QuizEditor />} />
           <Route path="/admin/quiz/edit/:id" element={<QuizEditor />} />
         </Route>

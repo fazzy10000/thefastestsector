@@ -128,7 +128,20 @@ export function getCookie(request: Request, name: string): string | null {
   return null
 }
 
+/** Fixed admin used when APP_ENV=staging (Cloudflare Access guards the host). */
+export const STAGING_ADMIN_USER: SessionUser = {
+  id: 'staging-admin',
+  email: 'admin@staging.local',
+  displayName: 'Staging Admin',
+  role: 'admin',
+}
+
+export function isStagingEnv(env: Pick<Env, 'APP_ENV'>): boolean {
+  return env.APP_ENV === 'staging'
+}
+
 export async function getSessionUser(request: Request, env: Env): Promise<SessionUser | null> {
+  if (isStagingEnv(env)) return STAGING_ADMIN_USER
   const secret = env.SESSION_SECRET
   if (!secret) return null
   const token = getCookie(request, COOKIE_NAME)

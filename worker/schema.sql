@@ -73,7 +73,15 @@ CREATE TABLE IF NOT EXISTS articles (
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status);
 CREATE INDEX IF NOT EXISTS idx_articles_category ON articles(category);
 CREATE INDEX IF NOT EXISTS idx_articles_published_at ON articles(published_at);
+CREATE INDEX IF NOT EXISTS idx_articles_status_published_at ON articles(status, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_articles_created_at ON articles(created_at);
+
+-- Previous slugs, so a renamed article 301s from the URL Google already knows.
+CREATE TABLE IF NOT EXISTS article_slug_redirects (
+  slug TEXT PRIMARY KEY,
+  article_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS article_versions (
   id TEXT PRIMARY KEY,
@@ -86,6 +94,12 @@ CREATE TABLE IF NOT EXISTS article_versions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_versions_article ON article_versions(article_id, edited_at DESC);
+
+CREATE TABLE IF NOT EXISTS games_content (
+  id TEXT PRIMARY KEY,
+  data_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS quizzes (
   id TEXT PRIMARY KEY,
@@ -197,6 +211,13 @@ CREATE INDEX IF NOT EXISTS idx_page_views_created ON page_views(created_at);
 CREATE INDEX IF NOT EXISTS idx_page_views_path ON page_views(path);
 CREATE INDEX IF NOT EXISTS idx_page_views_slug ON page_views(article_slug);
 
+-- Shared staff stats result. Recomputed at most every 6 hours instead of scanning page_views per visit.
+CREATE TABLE IF NOT EXISTS stats_snapshots (
+  cache_key TEXT PRIMARY KEY,
+  body TEXT NOT NULL,
+  stored_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS article_likes (
   id TEXT PRIMARY KEY,
   article_id TEXT NOT NULL,
@@ -215,6 +236,7 @@ CREATE TABLE IF NOT EXISTS article_comments (
   body TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending', -- pending | approved | rejected
   visitor_id TEXT NOT NULL DEFAULT '',
+  parent_id TEXT NOT NULL DEFAULT '',     -- top-level comment this replies to; '' for top-level
   created_at INTEGER NOT NULL,
   reviewed_at INTEGER,
   reviewed_by TEXT NOT NULL DEFAULT ''

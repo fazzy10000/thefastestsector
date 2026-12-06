@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, RotateCcw, Wrench } from 'lucide-react'
+import { useGamesContent } from '../../hooks/useGamesContent'
 
 const DURATION_SEC = 10
 
 export default function PitStopGame() {
+  const { content } = useGamesContent()
+  const game = content.games.find((g) => g.id === 'pit-stop')
   const [running, setRunning] = useState(false)
   const [timeLeft, setTimeLeft] = useState(DURATION_SEC)
   const [taps, setTaps] = useState(0)
@@ -52,10 +55,10 @@ export default function PitStopGame() {
         All games
       </Link>
 
-      <h1 className="text-2xl font-black text-text-primary dark:text-white mb-2">Pit Stop Blitz</h1>
-      <p className="text-sm text-text-secondary dark:text-white/60 mb-8">
-        Tap the wheel button as fast as you can for {DURATION_SEC} seconds. How many changes can your crew pull off?
-      </p>
+      <h1 className="text-2xl font-black text-text-primary dark:text-white mb-2">
+        {game?.title ?? 'Pit Stop Blitz'}
+      </h1>
+      <p className="text-sm text-text-secondary dark:text-white/60 mb-8">{game?.intro}</p>
 
       <div className="rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 p-8 text-center">
         {!running && !finished && (

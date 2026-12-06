@@ -18,6 +18,7 @@ import { sortEventsChronologically } from '../data/raceSchedule2026'
 import { flagEmojiFromCountryCode } from '../lib/countryFlags'
 import { schedulePath } from '../lib/scheduleLinks'
 import { formatDistanceToNow } from 'date-fns'
+import StoryImage from '../components/StoryImage'
 import { articlePath, isArticleCategory } from '../lib/articlePath'
 import { usePageviewGate } from '../lib/track'
 
@@ -93,7 +94,7 @@ function CompactArticleRow({ article }: { article: Article }) {
     >
       <div className="relative w-20 h-20 sm:w-24 sm:h-[4.5rem] rounded-lg overflow-hidden flex-none bg-gray-100 dark:bg-white/5">
         {article.featuredImage ? (
-          <img
+          <StoryImage
             src={article.featuredImage}
             alt={article.title}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -122,7 +123,7 @@ export default function CategoryPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const isNewsHub = category === 'news'
   const cat = (category ?? 'other') as Category
-  const { articles, meta, loading, fetchArticles } = useArticles()
+  const { articles, loading, fetchArticles } = useArticles()
   const tabParam = searchParams.get('tab')
   const page = Math.max(1, Number(searchParams.get('page') || '1') || 1)
   const [activeTab, setActiveTab] = useState<Tab>(() => (isTab(tabParam) ? tabParam : 'news'))
@@ -142,7 +143,7 @@ export default function CategoryPage() {
       status: 'published',
       contentType: contentTypeForTab,
       page,
-      limit: PAGE_SIZE,
+      limit: PAGE_SIZE + 1,
     }
     if (!isNewsHub) opts.category = cat
     void fetchArticles(opts)
@@ -217,11 +218,13 @@ export default function CategoryPage() {
   }
 
   // Page 1 news tab: featured + 3 compact + rest as cards. Later pages: all cards.
-  const featuredArticle = activeTab === 'news' && page === 1 ? articles[0] ?? null : null
-  const moreNews = activeTab === 'news' && page === 1 ? articles.slice(1, 4) : []
+  const visibleArticles = articles.slice(0, PAGE_SIZE)
+  const hasMore = articles.length > PAGE_SIZE
+  const featuredArticle = activeTab === 'news' && page === 1 ? visibleArticles[0] ?? null : null
+  const moreNews = activeTab === 'news' && page === 1 ? visibleArticles.slice(1, 4) : []
   const latestNewsGrid =
-    activeTab === 'news' ? (page === 1 ? articles.slice(4) : articles) : []
-  const tabArticles = activeTab === 'news' ? [] : articles
+    activeTab === 'news' ? (page === 1 ? visibleArticles.slice(4) : visibleArticles) : []
+  const tabArticles = activeTab === 'news' ? [] : visibleArticles
 
   if (loading) {
     return (
@@ -288,7 +291,7 @@ export default function CategoryPage() {
         {activeTab === 'news' && (
           <div className="grid lg:grid-cols-[1fr_300px] gap-8">
             <div>
-              {articles.length === 0 ? (
+              {visibleArticles.length === 0 ? (
                 <p className="text-text-secondary dark:text-white/50">No {label.toLowerCase()} articles yet.</p>
               ) : (
                 <>
@@ -304,9 +307,10 @@ export default function CategoryPage() {
                     >
                       {featuredArticle.featuredImage ? (
                         <div className="relative aspect-[16/10] sm:aspect-[21/9]">
-                          <img
+                          <StoryImage
                             src={featuredArticle.featuredImage}
                             alt={featuredArticle.title}
+                            priority
                             className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
                           />
                           <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent" />
@@ -362,7 +366,8 @@ export default function CategoryPage() {
                   <Pagination
                     className="mt-8"
                     page={page}
-                    total={meta.total}
+                    hasMore={hasMore}
+                    total={0}
                     pageSize={PAGE_SIZE}
                     onChange={setPage}
                   />
@@ -461,7 +466,8 @@ export default function CategoryPage() {
                 <Pagination
                   className="mt-8"
                   page={page}
-                  total={meta.total}
+                  hasMore={hasMore}
+                  total={0}
                   pageSize={PAGE_SIZE}
                   onChange={setPage}
                 />
@@ -486,7 +492,8 @@ export default function CategoryPage() {
                 <Pagination
                   className="mt-8"
                   page={page}
-                  total={meta.total}
+                  hasMore={hasMore}
+                  total={0}
                   pageSize={PAGE_SIZE}
                   onChange={setPage}
                 />

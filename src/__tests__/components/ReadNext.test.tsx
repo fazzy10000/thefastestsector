@@ -22,7 +22,7 @@ describe('ReadNext', () => {
     const current = SAMPLE_ARTICLES[0]
     render(
       <MemoryRouter>
-        <ReadNext current={current} />
+        <ReadNext current={current} pool={SAMPLE_ARTICLES} />
       </MemoryRouter>,
     )
     await waitFor(() => {

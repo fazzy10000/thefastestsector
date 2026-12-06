@@ -15,17 +15,9 @@ import { useQuizzes } from '../../hooks/useQuizzes'
 import MediaPicker from '../../components/admin/MediaPicker'
 import { CATEGORY_LABELS } from '../../lib/types'
 import type { Category, Quiz, QuizQuestion } from '../../lib/types'
+import { slugify, slugifyDraft } from '../../lib/slug'
 
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[]
-
-function slugify(text: string) {
-  return text
-    .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .trim()
-}
 
 function emptyQuestion(): QuizQuestion {
   return {
@@ -229,7 +221,8 @@ export default function QuizEditor() {
               <input
                 type="text"
                 value={slug}
-                onChange={(e) => setSlug(slugify(e.target.value))}
+                onChange={(e) => setSlug(slugifyDraft(e.target.value))}
+                onBlur={(e) => setSlug(slugify(e.target.value))}
                 className="w-full px-3 py-2 rounded-lg border border-gray-300 font-mono text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
                 placeholder="url-friendly-slug"
               />

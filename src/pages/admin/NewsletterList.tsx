@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
 import { Mail, PlusCircle, Pencil, Trash2, Users } from 'lucide-react'
 import { useNewsletters } from '../../hooks/useNewsletters'
-import { NEWSLETTER_EDITION_LABELS } from '../../lib/types'
 import type { Newsletter } from '../../lib/types'
 
 export default function NewsletterList() {
@@ -73,7 +72,7 @@ export default function NewsletterList() {
               <li key={s.id} className="px-5 py-2.5 flex items-center justify-between gap-3 text-sm">
                 <span className="text-gray-800 truncate">{s.email}</span>
                 <span className="text-xs text-gray-400 capitalize shrink-0">
-                  {s.edition === 'all' ? 'All' : s.edition}
+                  {s.source}
                 </span>
               </li>
             ))}
@@ -101,7 +100,6 @@ export default function NewsletterList() {
             <thead className="bg-gray-50 text-left text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="px-5 py-3 font-semibold">Subject</th>
-                <th className="px-5 py-3 font-semibold hidden sm:table-cell">Audience</th>
                 <th className="px-5 py-3 font-semibold">Status</th>
                 <th className="px-5 py-3 font-semibold hidden md:table-cell">Updated</th>
                 <th className="px-5 py-3 font-semibold w-24" />
@@ -111,9 +109,6 @@ export default function NewsletterList() {
               {list.map((item) => (
                 <tr key={item.id} className="hover:bg-gray-50">
                   <td className="px-5 py-3 font-medium text-gray-900">{item.subject || 'Untitled'}</td>
-                  <td className="px-5 py-3 text-gray-500 hidden sm:table-cell">
-                    {NEWSLETTER_EDITION_LABELS[item.edition] || item.edition}
-                  </td>
                   <td className="px-5 py-3">
                     <span
                       className={`inline-flex px-2 py-0.5 rounded text-xs font-bold uppercase ${

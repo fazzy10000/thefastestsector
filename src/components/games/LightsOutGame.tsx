@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowLeft, RotateCcw } from 'lucide-react'
+import { useGamesContent } from '../../hooks/useGamesContent'
 
 type Phase = 'idle' | 'lights' | 'go' | 'early' | 'result'
 
@@ -11,6 +12,8 @@ const GO_DELAY_MAX_MS = 3500
 const BEST_KEY = 'tfs-lights-out-best'
 
 export default function LightsOutGame() {
+  const { content } = useGamesContent()
+  const game = content.games.find((g) => g.id === 'lights-out')
   const [phase, setPhase] = useState<Phase>('idle')
   const [activeLights, setActiveLights] = useState(0)
   const [reactionMs, setReactionMs] = useState<number | null>(null)
@@ -93,10 +96,10 @@ export default function LightsOutGame() {
         All games
       </Link>
 
-      <h1 className="text-2xl font-black text-text-primary dark:text-white mb-2">Lights Out</h1>
-      <p className="text-sm text-text-secondary dark:text-white/60 mb-8">
-        Hit Start, wait for all five red lights to go out, then tap Go as fast as you can. Tap too early and it's a false start.
-      </p>
+      <h1 className="text-2xl font-black text-text-primary dark:text-white mb-2">
+        {game?.title ?? 'Lights Out'}
+      </h1>
+      <p className="text-sm text-text-secondary dark:text-white/60 mb-8">{game?.intro}</p>
 
       <div className="rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-white/5 p-8 text-center">
         <div className="flex justify-center gap-3 mb-10">

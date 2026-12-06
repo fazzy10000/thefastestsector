@@ -65,7 +65,15 @@ export default function AdSlot({
           onClick={recordClick}
           className="block rounded-lg overflow-hidden border border-gray-100 dark:border-white/10"
         >
-          <img src={ad.imageUrl} alt="Advertisement" className="w-full h-auto" loading="lazy" />
+          <img
+            src={ad.imageUrl}
+            alt="Advertisement"
+            width={728}
+            height={90}
+            decoding="async"
+            loading="lazy"
+            className="w-full h-auto max-h-32 object-contain"
+          />
         </a>
       )}
     </div>

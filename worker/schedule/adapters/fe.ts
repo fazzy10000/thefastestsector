@@ -72,7 +72,11 @@ const FE_VENUE: Record<
 }
 
 function venueKey(locName: string, city: string): string {
-  return (locName || city || '').trim().toLowerCase()
+  return (locName || city || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
 }
 
 function decodeHtmlEntities(raw: string): string {
@@ -84,7 +88,7 @@ function decodeHtmlEntities(raw: string): string {
     .replace(/&gt;/g, '>')
 }
 
-function extractSeason13List(html: string): FeListItem[] {
+function extractCalendarList(html: string): FeListItem[] {
   const blocks = [...html.matchAll(/<script[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi)]
   for (const block of blocks) {
     try {
@@ -93,18 +97,71 @@ function extractSeason13List(html: string): FeListItem[] {
         name?: string
         itemListElement?: FeListItem[]
       }
-      if (
-        data['@type'] === 'ItemList' &&
-        Array.isArray(data.itemListElement) &&
-        /season\s*13/i.test(data.name || '')
-      ) {
+      if (data['@type'] !== 'ItemList' || !Array.isArray(data.itemListElement)) continue
+      const hasSportsEvents = data.itemListElement.some(
+        (row) => row.item?.['@type'] === 'SportsEvent' && Boolean(row.item?.startDate),
+      )
+      if (hasSportsEvents || /season|calendar/i.test(data.name || '')) {
         return data.itemListElement
       }
     } catch {
       // try next block
     }
   }
-  throw new Error('Season 13 ItemList JSON-LD not found')
+  throw new Error('Formula E calendar ItemList JSON-LD not found')
+}
+
+export function parseFeCalendarHtml(html: string): ScheduleEvent[] {
+  const items = extractCalendarList(html)
+  if (items.length < 8) throw new Error(`Too few FE events (${items.length})`)
+
+  const sorted = items
+    .map((row) => row.item)
+    .filter((item): item is FeSportsEvent => Boolean(item?.endDate || item?.startDate))
+    .sort((a, b) =>
+      String(a.endDate || a.startDate).localeCompare(String(b.endDate || b.startDate)),
+    )
+
+  // Tag double-headers (same city on consecutive days)
+  const twinCounts = new Map<string, number>()
+  const twinIndex = new Map<string, number>()
+  for (const item of sorted) {
+    const city = item.location?.address?.addressLocality || item.location?.name || ''
+    twinCounts.set(city, (twinCounts.get(city) || 0) + 1)
+  }
+
+  return sorted.map((item, index) => {
+    const city = item.location?.address?.addressLocality || ''
+    const locName = item.location?.name || city
+    const key = venueKey(locName, city)
+    const cityKey = venueKey(city, '')
+    const meta = FE_VENUE[key] || FE_VENUE[cityKey]
+    const countryCode = alpha2ToAlpha3(item.location?.address?.addressCountry || '')
+    const country = alpha3ToCountryName(countryCode)
+    // JSON-LD startDate is practice day (day before); endDate is the official race day shown on the calendar.
+    const raceDate = String(item.endDate || item.startDate).slice(0, 10)
+
+    let name = meta?.name || (item.name && item.name !== 'TBC' ? item.name.replace(/^R\d+\s+/i, '') : `${city || locName} E-Prix`)
+    if ((twinCounts.get(city) || 0) > 1) {
+      const n = (twinIndex.get(city) || 0) + 1
+      twinIndex.set(city, n)
+      name = `${name.replace(/ — Race \d+$/, '')} — Race ${n}`
+    }
+
+    const slug = slugify(`${city || locName}-${raceDate}`)
+    return {
+      id: `fe-${slug}`,
+      name,
+      circuit: meta?.circuit || locName || city,
+      location: meta?.city || `${city}, ${country}`,
+      country,
+      countryCode,
+      date: raceDate,
+      endDate: raceDate,
+      series: 'fe',
+      round: index + 1,
+    }
+  })
 }
 
 export async function fetchFeSchedule(): Promise<SeriesSyncResult> {
@@ -118,53 +175,7 @@ export async function fetchFeSchedule(): Promise<SeriesSyncResult> {
     })
     if (!res.ok) throw new Error(`Formula E calendar HTTP ${res.status}`)
     const html = await res.text()
-    const items = extractSeason13List(html)
-    if (items.length < 8) throw new Error(`Too few FE events (${items.length})`)
-
-    const sorted = items
-      .map((row) => row.item)
-      .filter((item): item is FeSportsEvent => Boolean(item?.startDate))
-      .sort((a, b) => String(a.startDate).localeCompare(String(b.startDate)))
-
-    // Tag double-headers (same city on consecutive days)
-    const twinCounts = new Map<string, number>()
-    const twinIndex = new Map<string, number>()
-    for (const item of sorted) {
-      const city = item.location?.address?.addressLocality || item.location?.name || ''
-      twinCounts.set(city, (twinCounts.get(city) || 0) + 1)
-    }
-
-    const events: ScheduleEvent[] = sorted.map((item, index) => {
-      const city = item.location?.address?.addressLocality || ''
-      const locName = item.location?.name || city
-      const key = venueKey(locName, city)
-      const meta = FE_VENUE[key] || FE_VENUE[city.toLowerCase()]
-      const countryCode = alpha2ToAlpha3(item.location?.address?.addressCountry || '')
-      const country = alpha3ToCountryName(countryCode)
-      const date = String(item.startDate).slice(0, 10)
-      const endDate = String(item.endDate || item.startDate).slice(0, 10)
-
-      let name = meta?.name || (item.name && item.name !== 'TBC' ? item.name : `${city || locName} E-Prix`)
-      if ((twinCounts.get(city) || 0) > 1) {
-        const n = (twinIndex.get(city) || 0) + 1
-        twinIndex.set(city, n)
-        name = `${name.replace(/ — Race \d+$/, '')} — Race ${n}`
-      }
-
-      const slug = slugify(`${city || locName}-${date}`)
-      return {
-        id: `fe-${slug}`,
-        name,
-        circuit: meta?.circuit || locName || city,
-        location: meta?.city || `${city}, ${country}`,
-        country,
-        countryCode,
-        date,
-        endDate,
-        series: 'fe',
-        round: index + 1,
-      }
-    })
+    const events = parseFeCalendarHtml(html)
 
     return { series: 'fe', ok: true, events, source }
   } catch (err) {

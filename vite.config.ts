@@ -4,6 +4,14 @@ import tailwindcss from '@tailwindcss/vite'
 import { cloudflare } from '@cloudflare/vite-plugin'
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), cloudflare()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    cloudflare(
+      process.env.CF_PERSIST_PATH
+        ? { persistState: { path: process.env.CF_PERSIST_PATH } }
+        : undefined,
+    ),
+  ],
   base: '/',
 })

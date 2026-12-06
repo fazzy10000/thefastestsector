@@ -39,10 +39,20 @@ function isTesting(name: string): boolean {
 export async function fetchF1Schedule(year = new Date().getUTCFullYear()): Promise<SeriesSyncResult> {
   const source = `openf1:/v1/meetings?year=${year}`
   try {
-    const res = await fetch(`https://api.openf1.org/v1/meetings?year=${year}`, {
-      headers: { Accept: 'application/json' },
-    })
-    if (!res.ok) throw new Error(`OpenF1 HTTP ${res.status}`)
+    let res: Response | null = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      res = await fetch(`https://api.openf1.org/v1/meetings?year=${year}`, {
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'TheFastestSectorScheduleBot/1.0 (+https://thefastestsector.com)',
+        },
+      })
+      if (res.status !== 429 || attempt === 2) break
+      const retryAfter = Number(res.headers.get('Retry-After'))
+      const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1500 * (attempt + 1)
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+    }
+    if (!res || !res.ok) throw new Error(`OpenF1 HTTP ${res?.status ?? 'network'}`)
     const meetings = (await res.json()) as OpenF1Meeting[]
     if (!Array.isArray(meetings) || meetings.length === 0) {
       throw new Error('OpenF1 returned no meetings')

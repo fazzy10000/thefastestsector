@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, startTransition } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useEditor, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -29,10 +29,18 @@ import { useMediaLibrary } from '../../hooks/useMediaLibrary'
 import MediaPicker from '../../components/admin/MediaPicker'
 import { getNewsletterSendStatus, sendNewsletterEmails } from '../../lib/sendNewsletter'
 import { NEWSLETTER_TEMPLATES, wrapNewsletterHtml } from '../../lib/newsletterHtml'
-import { NEWSLETTER_EDITION_LABELS } from '../../lib/types'
-import type { Newsletter, NewsletterEdition } from '../../lib/types'
+import type { Newsletter } from '../../lib/types'
 
-const EDITIONS = Object.keys(NEWSLETTER_EDITION_LABELS) as NewsletterEdition[]
+const NEWSLETTER_EDITOR_EXTENSIONS = [
+  StarterKit,
+  ImageExtension.configure({ inline: false, allowBase64: true }),
+  LinkExtension.configure({ openOnClick: false }),
+  Placeholder.configure({ placeholder: 'Write this month’s Sector Sweep…' }),
+]
+
+const NEWSLETTER_EDITOR_PROPS = {
+  attributes: { class: 'tiptap' },
+}
 
 export default function NewsletterEditor() {
   const { id } = useParams<{ id: string }>()
@@ -54,7 +62,6 @@ export default function NewsletterEditor() {
 
   const [subject, setSubject] = useState('')
   const [previewText, setPreviewText] = useState('')
-  const [edition, setEdition] = useState<NewsletterEdition>('all')
   const [content, setContent] = useState('<p></p>')
   const [saving, setSaving] = useState(false)
   const [sending, setSending] = useState(false)
@@ -78,19 +85,18 @@ export default function NewsletterEditor() {
 
   const emailWidth = previewWidth === 'mobile' ? 375 : 600
 
-  const editor = useEditor({
-    extensions: [
-      StarterKit,
-      ImageExtension.configure({ inline: false, allowBase64: true }),
-      LinkExtension.configure({ openOnClick: false }),
-      Placeholder.configure({ placeholder: 'Write this month’s Sector Sweep…' }),
-    ],
-    content: '<p></p>',
-    editorProps: {
-      attributes: { class: 'tiptap' },
+  const editor = useEditor(
+    {
+      extensions: NEWSLETTER_EDITOR_EXTENSIONS,
+      content: '<p></p>',
+      editorProps: NEWSLETTER_EDITOR_PROPS,
+      onUpdate: ({ editor: ed }) => {
+        const html = ed.getHTML()
+        startTransition(() => setContent(html))
+      },
     },
-    onUpdate: ({ editor: ed }) => setContent(ed.getHTML()),
-  })
+    [0],
+  )
 
   useEffect(() => {
     getNewsletterSendStatus().then((s) => {
@@ -101,8 +107,8 @@ export default function NewsletterEditor() {
   }, [])
 
   useEffect(() => {
-    fetchSubscribers().then((list) => setRecipientCount(recipientsFor(edition, list).length))
-  }, [edition, fetchSubscribers, recipientsFor])
+    fetchSubscribers().then((list) => setRecipientCount(recipientsFor(list).length))
+  }, [fetchSubscribers, recipientsFor])
 
   useEffect(() => {
     if (!id) {
@@ -113,7 +119,6 @@ export default function NewsletterEditor() {
       if (doc) {
         setSubject(doc.subject)
         setPreviewText(doc.previewText || '')
-        setEdition(doc.edition || 'all')
         setContent(doc.content || '<p></p>')
         editor?.commands.setContent(doc.content || '<p></p>')
       }
@@ -126,7 +131,7 @@ export default function NewsletterEditor() {
       subject: subject.trim() || 'Untitled newsletter',
       previewText: previewText.trim(),
       content: editor?.getHTML() || content,
-      edition,
+      edition: 'all',
       status,
       recipientCount: extra.recipientCount ?? 0,
       createdAt: Date.now(),
@@ -174,7 +179,7 @@ export default function NewsletterEditor() {
       return
     }
 
-    const list = recipientsFor(edition, await fetchSubscribers())
+    const list = recipientsFor(await fetchSubscribers())
     const testAddress = testEmail.trim().toLowerCase()
     const emails = liveSendTest && testAddress ? [testAddress] : list.map((s) => s.email)
 
@@ -335,7 +340,7 @@ export default function NewsletterEditor() {
             {id ? 'Edit newsletter' : 'New newsletter'}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            {recipientCount} subscriber{recipientCount === 1 ? '' : 's'} in this audience
+            {recipientCount} active subscriber{recipientCount === 1 ? '' : 's'}
           </p>
         </div>
         <div className="flex gap-2">
@@ -465,30 +470,14 @@ export default function NewsletterEditor() {
               placeholder="Sector Sweep — August 2026"
             />
           </div>
-          <div className="grid md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Preview text</label>
-              <input
-                value={previewText}
-                onChange={(e) => setPreviewText(e.target.value)}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                placeholder="Inbox snippet after the subject"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1.5">Audience</label>
-              <select
-                value={edition}
-                onChange={(e) => setEdition(e.target.value as NewsletterEdition)}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                {EDITIONS.map((ed) => (
-                  <option key={ed} value={ed}>
-                    {NEWSLETTER_EDITION_LABELS[ed]}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1.5">Preview text</label>
+            <input
+              value={previewText}
+              onChange={(e) => setPreviewText(e.target.value)}
+              className="w-full px-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              placeholder="Inbox snippet after the subject"
+            />
           </div>
 
           <div className="rounded-lg border border-gray-200 bg-white px-4 py-3 space-y-3">

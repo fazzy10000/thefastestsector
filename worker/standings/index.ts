@@ -110,7 +110,27 @@ export async function fetchSeriesStandings(series: StandingsSeries): Promise<Ser
   return data
 }
 
+export async function readStoredStandings(
+  db: D1Database,
+  series: string,
+): Promise<SeriesStandings | null> {
+  await ensureStandingsTable(db)
+  const row = await db
+    .prepare('SELECT data_json FROM standings_snapshot WHERE series = ?')
+    .bind(series)
+    .first<{ data_json: string }>()
+  if (!row) return null
+  try {
+    return JSON.parse(row.data_json) as SeriesStandings
+  } catch {
+    return null
+  }
+}
+
+let standingsTableReady = false
+
 export async function ensureStandingsTable(db: D1Database): Promise<void> {
+  if (standingsTableReady) return
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS standings_snapshot (
@@ -120,6 +140,7 @@ export async function ensureStandingsTable(db: D1Database): Promise<void> {
       )`,
     )
     .run()
+  standingsTableReady = true
 }
 
 /** `checkedAt` is the last refresh attempt; `data.fetchedAt` the last successful one. */

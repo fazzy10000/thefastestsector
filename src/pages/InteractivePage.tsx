@@ -2,10 +2,12 @@ import { Link, useParams } from 'react-router-dom'
 import { Trophy, Target, BarChart2, Award, HelpCircle, Gamepad2, ChevronRight } from 'lucide-react'
 import SEO from '../components/SEO'
 import FanPoll from '../components/FanPoll'
+import { interactiveSection } from '../lib/interactiveSections'
+import NotFound from './NotFound'
 
 const FEATURES = [
   { key: 'quizzes', icon: HelpCircle, title: 'Quizzes', desc: 'Test your motorsport knowledge across all series.', href: '/quizzes', available: true },
-  { key: 'games', icon: Gamepad2, title: 'Games', desc: 'Reaction tests, pit stop challenges and flag quizzes.', href: '/games', available: true },
+  { key: 'games', icon: Gamepad2, title: 'Games', desc: 'Fifteen mini-games: reactions, pit stops, flags, strategy and memory.', href: '/games', available: true },
   { key: 'polls', icon: BarChart2, title: 'Fan Poll', desc: 'Cast your vote and see what other fans think.', href: '/interactive/polls', available: true },
   { key: 'predictions', icon: Target, title: 'Predictions', desc: 'Make your predictions before each race weekend.', href: '/interactive/predictions', available: false },
   { key: 'rankings', icon: Award, title: 'Championship Standings', desc: 'Live championship tables across the series we cover.', href: '/standings', available: true },
@@ -15,6 +17,7 @@ const FEATURES = [
 export default function InteractivePage() {
   const { section } = useParams<{ section?: string }>()
 
+  if (section && !interactiveSection(section)) return <NotFound />
   const current = FEATURES.find((f) => f.key === section) ?? null
   const showPoll = section === 'polls'
 

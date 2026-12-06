@@ -53,9 +53,7 @@ function TeamCard({ member }: { member: TeamPageMember }) {
         ) : (
           <p className="text-sm text-text-secondary dark:text-white/60 line-clamp-3 mb-3">{member.bio}</p>
         )
-      ) : (
-        <p className="text-sm text-text-secondary dark:text-white/40 mb-3">Motorsports Writer</p>
-      )}
+      ) : null}
       <div className="flex flex-wrap items-center justify-center gap-3 mt-auto">
         {articlesHref ? (
           <Link to={articlesHref} className="text-xs font-semibold text-primary hover:underline">

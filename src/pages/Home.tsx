@@ -17,6 +17,7 @@ import { schedulePath } from '../lib/scheduleLinks'
 import LatestResults from '../components/LatestResults'
 import { formatDistanceToNow, format } from 'date-fns'
 import { articlePath } from '../lib/articlePath'
+import StoryImage from '../components/StoryImage'
 
 const AUTOPLAY_MS = 6000
 
@@ -90,7 +91,7 @@ function CompactArticleItem({ article }: { article: Article }) {
     >
       <div className="relative w-20 h-20 sm:w-24 sm:h-[4.5rem] rounded-lg overflow-hidden flex-none bg-gray-100 dark:bg-white/5">
         {article.featuredImage ? (
-          <img
+          <StoryImage
             src={article.featuredImage}
             alt={article.title}
             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
@@ -268,9 +269,10 @@ export default function Home() {
                       }`}
                       tabIndex={i === currentSlide ? 0 : -1}
                     >
-                      <img
+                      <StoryImage
                         src={article.featuredImage || '/placeholder.jpg'}
                         alt={article.title}
+                        priority={i === 0}
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
@@ -452,7 +454,7 @@ export default function Home() {
             >
               <div className="relative w-full sm:w-56 h-44 sm:h-auto sm:min-h-[11rem] flex-none overflow-hidden bg-gray-100 dark:bg-white/5">
                 {featuredNewsArticle.featuredImage ? (
-                  <img
+                  <StoryImage
                     src={featuredNewsArticle.featuredImage}
                     alt={featuredNewsArticle.title}
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
@@ -538,7 +540,7 @@ export default function Home() {
       {weekQuiz && (
         <section className="max-w-7xl mx-auto px-4 py-4 pb-10">
           <div className="bg-gray-50 dark:bg-white/5 rounded-xl p-6 flex flex-col sm:flex-row gap-6 items-center">
-            <img
+            <StoryImage
               src={quizCoverImage(weekQuiz.category, weekQuiz.featuredImage)}
               alt={weekQuiz.title}
               className="w-full sm:w-56 h-40 object-cover rounded-lg flex-none"

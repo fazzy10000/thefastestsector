@@ -2,10 +2,11 @@ import { useState, useEffect, useCallback } from 'react'
 import { api } from '../lib/api'
 import type { AppUser, Invite, UserRole } from '../lib/types'
 
-export function useUsers() {
+export function useUsers(options?: { autoFetch?: boolean }) {
+  const autoFetch = options?.autoFetch ?? true
   const [users, setUsers] = useState<AppUser[]>([])
   const [invites, setInvites] = useState<Invite[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(autoFetch)
 
   const fetchAll = useCallback(async () => {
     setLoading(true)
@@ -22,8 +23,9 @@ export function useUsers() {
   }, [])
 
   useEffect(() => {
-    void fetchAll()
-  }, [fetchAll])
+    if (!autoFetch) return
+    fetchAll().catch(() => {})
+  }, [autoFetch, fetchAll])
 
   const createInvite = useCallback(
     async (email: string, role: UserRole) => {

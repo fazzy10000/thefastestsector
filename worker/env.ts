@@ -6,6 +6,7 @@ export interface Env {
   ASSETS: Fetcher
   R2_PUBLIC_URL: string
   SESSION_SECRET: string
+  APP_ENV?: string
   RESEND_API_KEY?: string
   NEWSLETTER_FROM?: string
   NEWSLETTER_ALLOW_DEMO_SEND?: string
@@ -13,6 +14,12 @@ export interface Env {
   GA_PROPERTY_ID?: string
   /** Service account key JSON with Viewer access on the GA4 property. */
   GA_SERVICE_ACCOUNT_JSON?: string
+  /** Zone whose public cache is purged when an article, author, quiz, or setting changes. */
+  CACHE_ZONE_ID?: string
+  /** API token with Zone.Cache Purge only. Absent until a live purge has been proven. */
+  CACHE_PURGE_TOKEN?: string
+  /** Set to "1" only after a live tag purge is shown to drop a saved page. */
+  CACHE_PURGE_PROVEN?: string
 }
 
 export interface SessionUser {

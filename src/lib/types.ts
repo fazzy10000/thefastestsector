@@ -267,15 +267,7 @@ export interface Quiz {
   updatedAt: number
 }
 
-export type NewsletterEdition = 'all' | 'f1' | 'feeder-series' | 'indycar' | 'formula-e'
-
-export const NEWSLETTER_EDITION_LABELS: Record<NewsletterEdition, string> = {
-  all: 'All subscribers',
-  f1: 'F1 Edition',
-  'feeder-series': 'Feeder Series Edition',
-  indycar: 'IndyCar Edition',
-  'formula-e': 'Formula E Edition',
-}
+export type NewsletterEdition = 'all'
 
 export interface Newsletter {
   id: string

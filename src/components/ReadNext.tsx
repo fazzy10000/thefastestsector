@@ -1,14 +1,15 @@
-import { useState, useEffect } from 'react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
-import { useArticles } from '../hooks/useArticles'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import type { Article } from '../lib/types'
-import { Clock, ArrowRight } from 'lucide-react'
 import { articlePath } from '../lib/articlePath'
+import StoryImage from './StoryImage'
+import { Clock, ArrowRight } from 'lucide-react'
 
 interface Props {
   current: Article
+  pool: Article[]
 }
 
 function safeTimeAgo(ts: number | null | undefined): string {
@@ -30,26 +31,16 @@ function scoreRelevance(candidate: Article, current: Article): number {
   return score
 }
 
-export default function ReadNext({ current }: Props) {
-  const { articles, fetchArticles } = useArticles()
-  const [recommendations, setRecommendations] = useState<Article[]>([])
-
-  useEffect(() => {
-    void fetchArticles({ status: 'published', category: current.category, limit: 24 })
-  }, [fetchArticles, current.category])
-
-  useEffect(() => {
-    const published = articles.filter(
-      (a) => a.status === 'published' && a.id !== current.id,
-    )
-    const scored = published.map((a) => ({ article: a, score: scoreRelevance(a, current) }))
+export default function ReadNext({ current, pool }: Props) {
+  const recommendations = useMemo(() => {
+    const published = pool.filter((a) => a.status === 'published' && a.id !== current.id)
+    const scored = published.map((article) => ({ article, score: scoreRelevance(article, current) }))
     scored.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score
-      return (b.article.publishedAt ?? b.article.createdAt) -
-        (a.article.publishedAt ?? a.article.createdAt)
+      return (b.article.publishedAt ?? b.article.createdAt) - (a.article.publishedAt ?? a.article.createdAt)
     })
-    setRecommendations(scored.slice(0, 3).map((s) => s.article))
-  }, [articles, current])
+    return scored.slice(0, 3).map((s) => s.article)
+  }, [pool, current])
 
   if (recommendations.length === 0) return null
 
@@ -76,7 +67,7 @@ export default function ReadNext({ current }: Props) {
           >
             {article.featuredImage && (
               <div className="aspect-[16/10] overflow-hidden">
-                <img
+                <StoryImage
                   src={article.featuredImage}
                   alt={article.title}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"

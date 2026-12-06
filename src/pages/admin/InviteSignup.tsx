@@ -9,7 +9,7 @@ export default function InviteSignup() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const token = searchParams.get('token') || ''
-  const { getInviteByToken } = useUsers()
+  const { getInviteByToken } = useUsers({ autoFetch: false })
 
   const [invite, setInvite] = useState<Invite | null>(null)
   const [checking, setChecking] = useState(true)

@@ -15,7 +15,7 @@ export default function TeamMemberPage() {
   const { memberId } = useParams<{ memberId: string }>()
   const [searchParams, setSearchParams] = useSearchParams()
   const page = Math.max(1, Number(searchParams.get('page') || '1') || 1)
-  const { articles, meta, fetchArticles } = useArticles()
+  const { articles, fetchArticles } = useArticles()
   const [member, setMember] = useState<TeamPageMember | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -42,14 +42,14 @@ export default function TeamMemberPage() {
             status: 'published',
             authorId: next.authorId,
             page,
-            limit: PAGE_SIZE,
+            limit: PAGE_SIZE + 1,
           })
         } else {
           await fetchArticles({
             status: 'published',
             authorName: next.name,
             page,
-            limit: PAGE_SIZE,
+            limit: PAGE_SIZE + 1,
           })
         }
       } catch {
@@ -144,7 +144,7 @@ export default function TeamMemberPage() {
       </div>
 
       <h2 className="text-xs font-black uppercase tracking-wider text-text-secondary dark:text-white/50 mb-4">
-        Articles ({meta.total})
+        Articles
       </h2>
 
       {articles.length === 0 ? (
@@ -152,14 +152,15 @@ export default function TeamMemberPage() {
       ) : (
         <>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {articles.map((article) => (
+            {articles.slice(0, PAGE_SIZE).map((article) => (
               <ArticleCard key={article.id} article={article} />
             ))}
           </div>
           <Pagination
             className="mt-8"
             page={page}
-            total={meta.total}
+            hasMore={articles.length > PAGE_SIZE}
+            total={0}
             pageSize={PAGE_SIZE}
             onChange={setPage}
           />

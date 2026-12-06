@@ -9,7 +9,10 @@ import type { ScheduleEvent, ScheduleSourceMeta, ScheduleSources, SeriesId } fro
 const SNAPSHOT_ID = 'live'
 const SERIES: SeriesId[] = ['f1', 'f2', 'f3', 'fe', 'indycar', 'f1-academy']
 
+let scheduleTableReady = false
+
 export async function ensureScheduleTable(db: D1Database): Promise<void> {
+  if (scheduleTableReady) return
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS schedule_snapshot (
@@ -20,6 +23,7 @@ export async function ensureScheduleTable(db: D1Database): Promise<void> {
       )`,
     )
     .run()
+  scheduleTableReady = true
 }
 
 function parseEvents(raw: string | null | undefined): ScheduleEvent[] {

@@ -202,7 +202,7 @@ type ParsedCard = { date: string; name: string; slug: string }
  * which is usually the weekend start). Milwaukee Race 1 is often mistagged
  * with Race 2's Sunday date on the listing — correct that when both appear.
  */
-function parseIndyCarScheduleHtml(html: string, year: number): ParsedCard[] {
+export function parseIndyCarScheduleHtml(html: string, year: number): ParsedCard[] {
   const cardRe =
     /class="event-card[^"]*"[\s\S]*?event-card-header-date[^>]*>([^<]+)<[\s\S]*?href="\/Schedule\/(\d{4})\/([^"]+)"[\s\S]*?<h3[^>]*class="event-card-title"[^>]*>\s*([^<]+)\s*<\/h3>/gi
 
@@ -247,13 +247,21 @@ export async function fetchIndyCarSchedule(
     })
     if (!res.ok) throw new Error(`IndyCar schedule HTTP ${res.status}`)
     const html = await res.text()
-    const rows = parseIndyCarScheduleHtml(html, year)
+    let targetYear = year
+    let rows = parseIndyCarScheduleHtml(html, targetYear)
+    if (rows.length < 10) {
+      const nextYearRows = parseIndyCarScheduleHtml(html, targetYear + 1)
+      if (nextYearRows.length >= 10) {
+        targetYear = targetYear + 1
+        rows = nextYearRows
+      }
+    }
     if (rows.length < 10) throw new Error(`IndyCar HTML parse found ${rows.length} events`)
 
     const events: ScheduleEvent[] = rows.map((row, index) => {
       const meta = metaFor(`${row.slug} ${row.name}`)
       return {
-        id: `indy-${year}-${slugify(row.slug || row.name)}`,
+        id: `indy-${targetYear}-${slugify(row.slug || row.name)}`,
         name: row.name,
         circuit: meta.circuit,
         location: meta.location,

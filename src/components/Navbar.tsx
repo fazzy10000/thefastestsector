@@ -27,22 +27,26 @@ interface NavItem {
 
 function seriesNav(
   label: string,
+  pillarHref: string,
   categoryHref: string,
   standings: StandingsSeriesId,
   schedule: RaceEvent['series'],
 ): NavItem {
   return {
     label,
-    href: categoryHref,
+    href: pillarHref,
+    activePaths: [pillarHref, categoryHref],
     columns: [
       {
         heading: 'Explore',
         links: [
           { label: 'News', href: categoryHref },
-          { label: 'Results', href: `${categoryHref}?tab=results` },
-          { label: 'Features', href: `${categoryHref}?tab=features` },
-          { label: 'Standings', href: standingsPath(standings) },
-          { label: 'Schedule', href: schedulePath(schedule) },
+          { label: 'Standings', href: `${pillarHref}/standings` },
+          { label: 'Calendar', href: `${pillarHref}/calendar` },
+          { label: 'Drivers', href: `${pillarHref}/drivers` },
+          { label: 'Teams', href: `${pillarHref}/teams` },
+          { label: 'All standings', href: standingsPath(standings) },
+          { label: 'Full schedule', href: schedulePath(schedule) },
         ],
       },
     ],
@@ -51,17 +55,20 @@ function seriesNav(
 
 const NAV_CONFIG: NavItem[] = [
   { label: 'HOME', href: '/' },
-  seriesNav('F1', '/category/formula-1', 'formula-1', 'f1'),
+  seriesNav('F1', '/formula-1', '/category/formula-1', 'formula-1', 'f1'),
   {
     label: 'FEEDER SERIES',
-    href: '/category/feeder-series',
+    href: '/feeder-series',
+    activePaths: ['/feeder-series', '/category/feeder-series'],
     columns: [
       {
         heading: 'Explore',
         links: [
           { label: 'News', href: '/category/feeder-series' },
-          { label: 'Results', href: '/category/feeder-series?tab=results' },
-          { label: 'Features', href: '/category/feeder-series?tab=features' },
+          { label: 'Standings', href: '/feeder-series/standings' },
+          { label: 'Calendar', href: '/feeder-series/calendar' },
+          { label: 'Drivers', href: '/feeder-series/drivers' },
+          { label: 'Teams', href: '/feeder-series/teams' },
           { label: 'F2 Standings', href: standingsPath('f2') },
           { label: 'F3 Standings', href: standingsPath('f3') },
           { label: 'F2 Schedule', href: schedulePath('f2') },
@@ -70,9 +77,9 @@ const NAV_CONFIG: NavItem[] = [
       },
     ],
   },
-  seriesNav('F1 ACADEMY', '/category/f1-academy', 'f1-academy', 'f1-academy'),
-  seriesNav('INDYCAR', '/category/indycar', 'indycar', 'indycar'),
-  seriesNav('FORMULA E', '/category/formula-e', 'formula-e', 'fe'),
+  seriesNav('F1 ACADEMY', '/f1-academy', '/category/f1-academy', 'f1-academy', 'f1-academy'),
+  seriesNav('INDYCAR', '/indycar', '/category/indycar', 'indycar', 'indycar'),
+  seriesNav('FORMULA E', '/formula-e', '/category/formula-e', 'formula-e', 'fe'),
   {
     label: 'SCHEDULE',
     href: '/schedule',
