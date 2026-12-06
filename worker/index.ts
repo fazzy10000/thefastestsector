@@ -1,4 +1,5 @@
 import { handleApi, publishDueScheduled } from './api'
+import { announcePending } from './slackAnnounce'
 import type { Env } from './env'
 import { applyPrerender, buildDocument } from './prerender'
 import { buildSitemap } from './sitemap'
@@ -104,13 +105,17 @@ export default {
       (async () => {
         const published = await publishDueScheduled(env).catch((err) => {
           console.error('scheduled publish failed', err)
-          return false
+          return null
         })
-        if (published) {
+        if (published?.published) {
           await purgePublicTags(env, ['articles', 'sitemap']).catch((err) => {
             console.error('article cache purge failed', err)
           })
         }
+        const freshIds = published?.ids ?? []
+        await announcePending(env, freshIds.length ? freshIds : undefined).catch(() => {
+          console.error('slack announce failed')
+        })
         if (!dailySync) return
         await syncSchedule(env.DB).catch((err) => {
           console.error('schedule sync failed', err)
@@ -200,9 +205,13 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
   if (cached) return cached
 
   if (requestPublishesDueArticles(url, request.method)) {
-    await publishDueScheduled(env).catch((err) => {
+    const published = await publishDueScheduled(env).catch((err) => {
       console.error('scheduled publish failed', err)
+      return null
     })
+    if (published?.ids.length) {
+      ctx.waitUntil(announcePending(env, published.ids))
+    }
   }
 
     // Serve uploaded images from R2 (works locally and in production)

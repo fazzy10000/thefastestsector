@@ -20,6 +20,8 @@ export interface Env {
   CACHE_PURGE_TOKEN?: string
   /** Set to "1" only after a live tag purge is shown to drop a saved page. */
   CACHE_PURGE_PROVEN?: string
+  /** Incoming webhook for the internal channel. Absent on staging and until production is connected. */
+  SLACK_ARTICLE_WEBHOOK_URL?: string
 }
 
 export interface SessionUser {
