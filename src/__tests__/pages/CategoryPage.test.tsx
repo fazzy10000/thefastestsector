@@ -29,9 +29,9 @@ function makeArticle(overrides: Partial<Article> = {}): Article {
   }
 }
 
-function renderCategoryPage(category: string) {
+function renderCategoryPage(category: string, search = '') {
   return render(
-    <MemoryRouter initialEntries={[`/category/${category}`]}>
+    <MemoryRouter initialEntries={[`/category/${category}${search}`]}>
       <Routes>
         <Route path="/category/:category" element={<CategoryPage />} />
       </Routes>
@@ -66,5 +66,31 @@ describe('CategoryPage', () => {
       expect(screen.getAllByText('F1 Article').length).toBeGreaterThan(0)
     })
     expect(screen.queryByText('FE Article')).not.toBeInTheDocument()
+  })
+
+  it('keeps the news heading on the news hub', async () => {
+    renderCategoryPage('news')
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('NEWS')
+    expect(
+      screen.getByText('The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.'),
+    ).toBeInTheDocument()
+  })
+
+  it('uses a features heading and intro on the features tab', async () => {
+    renderCategoryPage('news', '?tab=features')
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('FEATURES')
+    expect(
+      screen.getByText(
+        'Features, interviews and longer reads from Formula 1, IndyCar, Formula E, feeder series and more.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the series name on a series page', async () => {
+    renderCategoryPage('formula-1')
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('FORMULA 1')
   })
 })
