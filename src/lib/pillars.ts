@@ -46,6 +46,23 @@ export function isPillarPath(path: string): boolean {
   return false
 }
 
+export type PillarCalendarSeries = 'f1' | 'f2' | 'f3' | 'fe' | 'indycar' | 'f1-academy'
+
+/** Calendar row on a series pillar. `name`, `detail`, and `href` stay for older cached payloads. */
+export type PillarCalendarEvent = {
+  name: string
+  detail: string
+  href?: string
+  id?: string
+  circuit?: string
+  location?: string
+  countryCode?: string
+  date?: string
+  endDate?: string
+  round?: number
+  series?: PillarCalendarSeries
+}
+
 export type PillarStory = { title: string; href: string }
 export type PillarLink = { label: string; href: string }
 export type PillarCrumb = { name: string; href: string }
@@ -59,7 +76,7 @@ export type PillarView = {
   links?: PillarLink[]
   stories?: PillarStory[]
   items?: { href: string; label: string; detail: string }[]
-  events?: { name: string; detail: string; href?: string }[]
+  events?: PillarCalendarEvent[]
   tables?: {
     heading: string
     rows: { position: number; name: string; detail: string; points: string; href?: string }[]

@@ -150,6 +150,21 @@ export const ScheduleResponseSchema = z.object({
   sources: ScheduleSourcesSchema,
 })
 
+/** Series calendar payload. Extra fields are optional so a cached list of name/detail/href still parses. */
+export const PillarCalendarEventSchema = z.object({
+  name: z.string().min(1),
+  detail: z.string(),
+  href: z.string().optional(),
+  id: z.string().optional(),
+  circuit: z.string().optional(),
+  location: z.string().optional(),
+  countryCode: z.string().optional(),
+  date: z.string().optional(),
+  endDate: z.string().optional(),
+  round: z.number().int().optional(),
+  series: ScheduleSeriesSchema.optional(),
+})
+
 export const QuizQuestionSchema = z.object({
   id: z.string().min(1),
   question: z.string(),
@@ -271,6 +286,7 @@ export type StandingsResponse = z.infer<typeof StandingsResponseSchema>
 export type RaceEventContract = z.infer<typeof RaceEventSchema>
 export type ScheduleSourceMetaContract = z.infer<typeof ScheduleSourceMetaSchema>
 export type ScheduleResponse = z.infer<typeof ScheduleResponseSchema>
+export type PillarCalendarEventContract = z.infer<typeof PillarCalendarEventSchema>
 export type QuizQuestionContract = z.infer<typeof QuizQuestionSchema>
 export type QuizContract = z.infer<typeof QuizSchema>
 export type QuizzesResponse = z.infer<typeof QuizzesResponseSchema>
