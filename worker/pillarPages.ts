@@ -1,4 +1,5 @@
 import { articlePublicPath } from './routing'
+import { sortEventsChronologically } from './schedule/status'
 import { readScheduleSnapshot } from './schedule/sync'
 import type { ScheduleEvent } from './schedule/types'
 import { getF1Standings } from './standings/f1'
@@ -215,10 +216,18 @@ export async function resolvePillar(env: Env, path: string, refresh = false): Pr
       title: `${series.label} calendar`,
       description: `The ${series.label} race calendar.`,
       crumbs: [...crumbs, { name: 'Calendar', href: `${home}/calendar` }],
-      events: races.map((event) => ({
+      events: sortEventsChronologically(races).map((event) => ({
         name: event.name,
         detail: [event.circuit, event.date].filter(Boolean).join(' · '),
         href: `${home}/races/${raceSlug(event)}`,
+        id: event.id,
+        circuit: event.circuit,
+        location: event.location,
+        countryCode: event.countryCode,
+        date: event.date,
+        endDate: event.endDate,
+        round: event.round,
+        series: event.series,
       })),
     }
   }
