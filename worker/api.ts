@@ -32,6 +32,16 @@ import { claimSlug, cleanStoredContent, SlugRejected } from './articleStore'
 import { purgePublicTags } from './publicCache'
 import { ARTICLE_ROW_BY_SLUG } from './articleSql'
 import { cachedResolvePillar } from './pillarPages'
+import { quizQuestionShapeError } from '../src/lib/quiz'
+
+function validateQuizQuestions(value: unknown): string | null {
+  if (!Array.isArray(value)) return 'Questions must be a list.'
+  for (let i = 0; i < value.length; i++) {
+    const error = quizQuestionShapeError(value[i], i)
+    if (error) return error
+  }
+  return null
+}
 
 /** Extract article slug from public paths: /{category}/{slug} or legacy /article/{slug}. */
 function articleSlugFromPath(pagePath: string): string {
@@ -2869,6 +2879,10 @@ export async function handleApi(
       if ('error' in auth) return auth.error
       const body = await parseJson<Record<string, unknown>>(request)
       if (!body?.title || !body?.slug) return json({ error: 'Title and slug required' }, { status: 400 })
+      if (body.questions !== undefined) {
+        const questionError = validateQuizQuestions(body.questions)
+        if (questionError) return json({ error: questionError }, { status: 400 })
+      }
       const quizId = id()
       const now = Date.now()
       await env.DB.prepare(
@@ -2978,6 +2992,10 @@ export async function handleApi(
           created_at: number
         }>()
         if (!existing) return json({ error: 'Not found' }, { status: 404 })
+        if (body?.questions !== undefined) {
+          const questionError = validateQuizQuestions(body.questions)
+          if (questionError) return json({ error: questionError }, { status: 400 })
+        }
         await env.DB.prepare(
           `UPDATE quizzes SET title=?, slug=?, description=?, category=?, featured_image=?,
            questions_json=?, status=?, updated_at=? WHERE id=?`,

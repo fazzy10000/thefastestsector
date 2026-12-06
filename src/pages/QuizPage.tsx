@@ -7,6 +7,7 @@ import { useQuizzes } from '../hooks/useQuizzes'
 import { CATEGORY_LABELS, CATEGORY_COLORS } from '../lib/types'
 import type { Quiz } from '../lib/types'
 import { quizCoverImage } from '../lib/quizCovers'
+import { isTrueFalseQuestion } from '../lib/quiz'
 import { usePageviewGate } from '../lib/track'
 function scoreRating(pct: number): { title: string; subtitle: string } {
   if (pct >= 95) return { title: 'Pole Position!', subtitle: 'A qualifying lap worth of knowledge.' }
@@ -260,9 +261,11 @@ export default function QuizPage() {
                       className={`w-full text-left rounded-xl px-4 py-4 md:py-5 border-2 transition-all duration-200 font-medium text-text-primary dark:text-white shadow-sm ${state}`}
                     >
                       <span className="flex items-start gap-3">
-                        <span className="flex-shrink-0 w-8 h-8 rounded-lg bg-black/5 dark:bg-white/10 flex items-center justify-center text-sm font-bold">
-                          {String.fromCharCode(65 + i)}
-                        </span>
+                        {!isTrueFalseQuestion(current) && (
+                          <span className="flex-shrink-0 w-8 h-8 rounded-lg bg-black/5 dark:bg-white/10 flex items-center justify-center text-sm font-bold">
+                            {String.fromCharCode(65 + i)}
+                          </span>
+                        )}
                         <span className="pt-0.5">{opt}</span>
                       </span>
                     </button>
