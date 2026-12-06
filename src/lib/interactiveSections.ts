@@ -2,7 +2,7 @@
 export const INTERACTIVE_SECTIONS = [
   { key: 'quizzes', title: 'Quizzes', description: 'Test your motorsport knowledge across all series.' },
   { key: 'games', title: 'Games', description: 'Fifteen mini-games: reactions, pit stops, flags, strategy and memory.' },
-  { key: 'polls', title: 'Fan Poll', description: 'Cast your vote and see what other fans think.' },
+  { key: 'polls', title: 'Fan Polls', description: 'Cast your vote and see what other fans think.' },
   { key: 'predictions', title: 'Predictions', description: 'Make your predictions before each race weekend.' },
   { key: 'rankings', title: 'Championship Standings', description: 'Live championship tables across the series we cover.' },
   { key: 'challenges', title: 'Challenges', description: 'Compete in seasonal challenges and win prizes.' },

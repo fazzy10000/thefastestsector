@@ -2,6 +2,7 @@ import { GAMES } from '../src/data/gameContent'
 import { INTERACTIVE_SECTIONS } from '../src/lib/interactiveSections'
 import type { Env } from './env'
 import { listPillarPaths } from './pillarPages'
+import { ensurePollTables } from './polls'
 import { articlePublicPath } from './routing'
 
 const BASE = 'https://thefastestsector.com'
@@ -74,6 +75,7 @@ ${body}
 }
 
 export async function buildSitemap(env: Env): Promise<string> {
+  await ensurePollTables(env)
   const today = toIsoDate(Date.now())
   const entries: SitemapEntry[] = STATIC_PAGES.map((page) => ({
     loc: `${BASE}${page.loc}`,
@@ -104,6 +106,20 @@ export async function buildSitemap(env: Env): Promise<string> {
       loc: `${BASE}/quiz/${encodeURIComponent(row.slug)}`,
       lastmod: toIsoDate(row.updated_at),
       changefreq: 'monthly',
+      priority: '0.6',
+    })
+  }
+
+  const polls = await env.DB.prepare(
+    `SELECT slug, kind, updated_at FROM polls WHERE status = 'published'`,
+  ).all<{ slug: string; kind: string; updated_at: number }>()
+  for (const row of polls.results ?? []) {
+    if (!row.slug) continue
+    const section = row.kind === 'prediction' ? 'predictions' : 'polls'
+    entries.push({
+      loc: `${BASE}/interactive/${section}/${encodeURIComponent(row.slug)}`,
+      lastmod: toIsoDate(row.updated_at),
+      changefreq: 'weekly',
       priority: '0.6',
     })
   }

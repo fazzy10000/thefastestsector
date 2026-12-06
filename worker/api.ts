@@ -27,6 +27,7 @@ import {
   normalizeSource,
 } from '../src/lib/analyticsRules'
 import { sanitizeGamesContent } from '../src/data/gameContent'
+import { handlePollApi } from './polls'
 import { claimSlug, cleanStoredContent, SlugRejected } from './articleStore'
 import { purgePublicTags } from './publicCache'
 import { ARTICLE_ROW_BY_SLUG } from './articleSql'
@@ -688,6 +689,9 @@ export async function handleApi(
     await ensureStatsAdsTables(env)
     await ensureTeamPageTable(env)
     await ensureScheduleTable(env.DB)
+
+    const pollResponse = await handlePollApi(request, env, url)
+    if (pollResponse) return pollResponse
 
     // --- Public race calendar (D1 snapshot; the daily cron refreshes it) ---
     if (path === '/api/schedule' && method === 'GET') {

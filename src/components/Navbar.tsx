@@ -127,7 +127,8 @@ const NAV_CONFIG: NavItem[] = [
         links: [
           { label: 'Quizzes', href: '/quizzes' },
           { label: 'Games', href: '/games' },
-          { label: 'Fan Poll', href: '/interactive/polls' },
+          { label: 'Fan Polls', href: '/interactive/polls' },
+          { label: 'Predictions', href: '/interactive/predictions' },
         ],
       },
     ],

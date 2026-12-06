@@ -181,6 +181,84 @@ export const QuizDetailResponseSchema = z.object({
   quiz: QuizSchema,
 })
 
+export const PollKindSchema = z.enum(['poll', 'prediction'])
+
+export const PollOptionSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+})
+
+export const PollQuestionSchema = z.object({
+  id: z.string().min(1),
+  prompt: z.string(),
+  options: z.array(PollOptionSchema),
+})
+
+export const PollSummarySchema = z.object({
+  id: z.string().min(1),
+  title: z.string(),
+  slug: z.string().min(1),
+  description: z.string(),
+  category: CategorySchema,
+  kind: PollKindSchema,
+  featuredImage: z.string(),
+  status: QuizStatusSchema,
+  closesAt: z.number().nullable(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+  questionCount: z.number().int().nonnegative(),
+  voterCount: z.number().int().nonnegative(),
+  isOpen: z.boolean(),
+})
+
+export const PollSchema = PollSummarySchema.extend({
+  questions: z.array(PollQuestionSchema),
+})
+
+export const PollAnswerSchema = z.object({
+  questionId: z.string(),
+  optionId: z.string(),
+  otherText: z.string(),
+})
+
+export const PollWriteInSchema = z.object({
+  text: z.string(),
+  count: z.number().int().nonnegative(),
+  key: z.string().optional(),
+  hidden: z.boolean().optional(),
+})
+
+export const PollQuestionResultSchema = z.object({
+  questionId: z.string(),
+  total: z.number().int().nonnegative(),
+  options: z.array(
+    z.object({
+      optionId: z.string(),
+      count: z.number().int().nonnegative(),
+      percent: z.number(),
+    }),
+  ),
+  other: z.object({
+    count: z.number().int().nonnegative(),
+    percent: z.number(),
+    writeIns: z.array(PollWriteInSchema),
+  }),
+})
+
+export const PollsResponseSchema = z.object({
+  polls: z.array(PollSummarySchema),
+})
+
+export const PollDetailResponseSchema = z.object({
+  poll: PollSchema,
+  myAnswers: z.array(PollAnswerSchema),
+  results: z.array(PollQuestionResultSchema),
+})
+
+export const PollAdminResultsSchema = z.object({
+  questions: z.array(PollQuestionResultSchema),
+})
+
 export const PolicySectionSchema = z.object({
   heading: z.string(),
   paragraphs: z.array(z.string()),
@@ -275,6 +353,11 @@ export type QuizQuestionContract = z.infer<typeof QuizQuestionSchema>
 export type QuizContract = z.infer<typeof QuizSchema>
 export type QuizzesResponse = z.infer<typeof QuizzesResponseSchema>
 export type QuizDetailResponse = z.infer<typeof QuizDetailResponseSchema>
+export type PollSummaryContract = z.infer<typeof PollSummarySchema>
+export type PollContract = z.infer<typeof PollSchema>
+export type PollsResponse = z.infer<typeof PollsResponseSchema>
+export type PollDetailResponse = z.infer<typeof PollDetailResponseSchema>
+export type PollQuestionResultContract = z.infer<typeof PollQuestionResultSchema>
 export type SiteSettingsContract = z.infer<typeof SiteSettingsSchema>
 export type SiteSettingsResponse = z.infer<typeof SiteSettingsResponseSchema>
 export type AuthUserContract = z.infer<typeof AuthUserSchema>
