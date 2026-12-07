@@ -99,7 +99,7 @@ function seoTourSteps(role: UserRole): TourStep[] {
       route: '/admin/settings',
       target: 'settings-panel',
       title: 'Tabs for each area',
-      body: 'Use the tabs along the top — General for name and tagline, Policies for legal pages, Social for profile links. Hit Save Settings when you’re finished.',
+      body: 'Use the tabs along the top — General for name, tagline, brand descriptor and mission, Policies for legal pages, Social for profile links. Hit Save Settings when you’re finished.',
     },
     {
       id: 'nav-stats',

@@ -196,6 +196,7 @@ export interface FooterSettings {
 
 export interface SiteSettings {
   ourStory: string
+  ourMission: string
   socialLinks: {
     twitter: string
     instagram: string
@@ -206,6 +207,7 @@ export interface SiteSettings {
   }
   siteName: string
   siteTagline: string
+  brandDescriptor: string
   contactEmail: string
   legalLocation: string
   privacyPolicy: SitePageContent
@@ -219,6 +221,7 @@ export interface SiteSettings {
 export const DEFAULT_SETTINGS: SiteSettings = {
   ourStory:
     'The Fastest Sector was created to give a platform to motorsport fans to share their love for motorsport, as well as their creativity and writing skills. What started as a small team of five in 2021, and has seen members come and go, has now expanded to a large team, always eager to share content with you.',
+  ourMission: '',
   socialLinks: {
     twitter: 'https://x.com/_TFSofficial',
     instagram: 'https://www.instagram.com/thefastestsector/',
@@ -229,6 +232,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   },
   siteName: 'The Fastest Sector',
   siteTagline: 'Home of quick, quirky and reliable motorsport content.',
+  brandDescriptor: '',
   ...DEFAULT_PAGE_CONTENT,
 }
 

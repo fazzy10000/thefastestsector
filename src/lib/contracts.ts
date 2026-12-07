@@ -321,9 +321,11 @@ export const SocialLinksSchema = z.object({
 
 export const SiteSettingsSchema = z.object({
   ourStory: z.string(),
+  ourMission: z.string().default(''),
   socialLinks: SocialLinksSchema,
   siteName: z.string(),
   siteTagline: z.string(),
+  brandDescriptor: z.string().default(''),
   contactEmail: z.string(),
   legalLocation: z.string(),
   privacyPolicy: SitePageContentSchema,
