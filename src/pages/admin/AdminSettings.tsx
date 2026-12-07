@@ -212,6 +212,20 @@ export default function AdminSettings() {
                     className={inputClass}
                   />
                 </div>
+                <div className="md:col-span-2">
+                  <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                    Brand descriptor
+                  </label>
+                  <input
+                    type="text"
+                    value={form.brandDescriptor}
+                    onChange={(e) => setForm((p) => ({ ...p, brandDescriptor: e.target.value }))}
+                    className={inputClass}
+                  />
+                  <p className="text-xs text-gray-400 mt-1.5">
+                    Shown under the tagline in the site header. Leave blank to hide.
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -225,6 +239,20 @@ export default function AdminSettings() {
                 placeholder="Tell your story..."
               />
               <p className="text-xs text-gray-400 mt-1.5">Shown on the About page.</p>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-200 p-6">
+              <h2 className="font-semibold text-gray-900 mb-4">Our Mission</h2>
+              <textarea
+                value={form.ourMission}
+                onChange={(e) => setForm((p) => ({ ...p, ourMission: e.target.value }))}
+                rows={4}
+                className={`${inputClass} resize-none`}
+                placeholder="Describe your mission..."
+              />
+              <p className="text-xs text-gray-400 mt-1.5">
+                Shown on the About page under Our Story. Leave blank to hide.
+              </p>
             </div>
           </>
         )}

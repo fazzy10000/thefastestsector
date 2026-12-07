@@ -119,6 +119,15 @@ export default function About() {
         </p>
       </section>
 
+      {settings.ourMission ? (
+        <section className="bg-surface-card dark:bg-surface-dark rounded-xl p-8 shadow-sm mb-10">
+          <h2 className="text-2xl font-bold text-text-primary dark:text-white mb-4">Our Mission</h2>
+          <p className="text-text-secondary dark:text-white/70 leading-relaxed text-lg whitespace-pre-line">
+            {settings.ourMission}
+          </p>
+        </section>
+      ) : null}
+
       <section>
         <h2 className="text-2xl font-bold text-text-primary dark:text-white mb-2">The Team</h2>
         <p className="text-sm text-text-secondary dark:text-white/60 mb-6">

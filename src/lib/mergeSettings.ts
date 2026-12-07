@@ -38,7 +38,9 @@ export function mergeSettings(stored: Partial<SiteSettings> | null | undefined):
   return {
     siteName: base.siteName?.trim() || DEFAULT_SETTINGS.siteName,
     siteTagline: base.siteTagline?.trim() || DEFAULT_SETTINGS.siteTagline,
+    brandDescriptor: base.brandDescriptor?.trim() || DEFAULT_SETTINGS.brandDescriptor,
     ourStory: base.ourStory?.trim() || DEFAULT_SETTINGS.ourStory,
+    ourMission: base.ourMission?.trim() || DEFAULT_SETTINGS.ourMission,
     contactEmail: base.contactEmail?.trim() || DEFAULT_PAGE_CONTENT.contactEmail,
     legalLocation: base.legalLocation?.trim() || DEFAULT_PAGE_CONTENT.legalLocation,
     socialLinks: {

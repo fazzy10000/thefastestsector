@@ -203,6 +203,11 @@ export default function Navbar() {
                 <span className="block text-[10px] text-white/50 leading-tight">
                   {settings.siteTagline}
                 </span>
+                {settings.brandDescriptor ? (
+                  <span className="block text-[10px] text-white/50 leading-tight">
+                    {settings.brandDescriptor}
+                  </span>
+                ) : null}
               </span>
             </Link>
           </div>
