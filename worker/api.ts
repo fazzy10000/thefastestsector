@@ -33,6 +33,7 @@ import { purgePublicTags } from './publicCache'
 import { ARTICLE_ROW_BY_SLUG } from './articleSql'
 import { cachedResolvePillar } from './pillarPages'
 import { quizQuestionShapeError } from '../src/lib/quiz'
+import { announcePending, ensureSlackColumns, slackEnabled } from './slackAnnounce'
 
 function validateQuizQuestions(value: unknown): string | null {
   if (!Array.isArray(value)) return 'Questions must be a list.'
@@ -663,23 +664,25 @@ function applicationReplyHtml(firstName: string, message: string): string {
 </html>`
 }
 
-export async function publishDueScheduled(env: Env): Promise<boolean> {
+export async function publishDueScheduled(
+  env: Env,
+): Promise<{ published: boolean; ids: string[] }> {
+  await ensureSlackColumns(env)
   const now = Date.now()
-  const due = await env.DB.prepare(
-    `SELECT id FROM articles
+  const enabled = slackEnabled(env) ? 1 : 0
+  const { results } = await env.DB.prepare(
+    `UPDATE articles
+     SET status = 'published',
+         published_at = scheduled_at,
+         updated_at = ?,
+         slack_pending = CASE WHEN ? = 1 AND slack_notified_at IS NULL THEN 1 ELSE slack_pending END
      WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ?
-     LIMIT 1`,
+     RETURNING id`,
   )
-    .bind(now)
-    .first<{ id: string }>()
-  if (!due) return false
-  await env.DB.prepare(
-    `UPDATE articles SET status = 'published', published_at = scheduled_at, updated_at = ?
-     WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ?`,
-  )
-    .bind(now, now)
-    .run()
-  return true
+    .bind(now, enabled, now)
+    .all<{ id: string }>()
+  const ids = (results || []).map((row) => row.id)
+  return { published: ids.length > 0, ids }
 }
 
 export async function handleApi(
@@ -696,6 +699,7 @@ export async function handleApi(
 
   try {
     await ensureArticleEditorColumns(env)
+    await ensureSlackColumns(env)
     await ensureStatsAdsTables(env)
     await ensureTeamPageTable(env)
     await ensureScheduleTable(env.DB)
@@ -1856,12 +1860,13 @@ export async function handleApi(
         throw err
       }
       const content = await cleanStoredContent(env, String(body.content || ''))
+      const announce = status === 'published' && slackEnabled(env)
       await env.DB.prepare(
         `INSERT INTO articles
          (id, title, slug, excerpt, content, featured_image, category, content_type, tags_json,
           author, author_id, editor, editor_id, reviewed_by, reviewed_by_id, reviewed_at,
-          status, featured, scheduled_at, created_at, updated_at, published_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          status, featured, scheduled_at, created_at, updated_at, published_at, slack_pending)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           articleId,
@@ -1886,9 +1891,15 @@ export async function handleApi(
           Number(body.createdAt) || now,
           Number(body.updatedAt) || now,
           body.publishedAt ?? null,
+          announce ? 1 : 0,
         )
         .run()
       await purgeSitemapCache(env)
+      if (announce) {
+        const pending = announcePending(env, [articleId])
+        if (ctx) ctx.waitUntil(pending)
+        else await pending
+      }
       return json({ id: articleId })
     }
 
@@ -2234,6 +2245,18 @@ export async function handleApi(
             articleId,
           )
           .run()
+        const goingLive = existing.status !== 'published' && next.status === 'published' && slackEnabled(env)
+        if (goingLive) {
+          await env.DB.prepare(
+            `UPDATE articles SET slack_pending = CASE WHEN slack_notified_at IS NULL THEN 1 ELSE slack_pending END
+             WHERE id = ? AND status = 'published'`,
+          )
+            .bind(articleId)
+            .run()
+          const pending = announcePending(env, [articleId])
+          if (ctx) ctx.waitUntil(pending)
+          else await pending
+        }
         await purgeSitemapCache(env)
         return json({ ok: true })
       }
