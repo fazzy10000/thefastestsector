@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Gamepad2, Plus, Save, Trash2 } from 'lucide-react'
 import {
   defaultGamesContent,
@@ -80,18 +81,30 @@ export default function GamesAdmin() {
           </h1>
           <p className="text-gray-500 text-sm mt-1">
             Fifteen games. Change the names, descriptions and whether each one is listed. Flag Sprint
-            questions and the fan poll are editable too. The timers stay as they are.
+            questions are editable too. Fan polls live on their own page. The timers stay as they are.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={saving}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark disabled:opacity-50"
-        >
-          <Save className="w-4 h-4" />
-          {saving ? 'Saving…' : 'Save games'}
-        </button>
+        <div className="flex flex-col items-stretch gap-2">
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={saving}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-dark disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            {saving ? 'Saving…' : 'Save games'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!confirm('Reset everything on this page to the original games? Nothing changes until you save.')) return
+              setContent(defaultGamesContent())
+            }}
+            className="text-sm text-gray-500 hover:text-gray-800"
+          >
+            Reset to originals
+          </button>
+        </div>
       </div>
 
       {message && (
@@ -238,79 +251,13 @@ export default function GamesAdmin() {
       </section>
 
       <section className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold text-gray-900">Fan poll</h2>
-          <button
-            type="button"
-            onClick={() => {
-              if (!confirm('Reset everything on this page to the original games? Nothing changes until you save.')) return
-              setContent(defaultGamesContent())
-            }}
-            className="text-sm text-gray-500 hover:text-gray-800"
-          >
-            Reset to originals
-          </button>
-        </div>
-        <p className="text-xs text-gray-400">
-          Shown on the Interactive page. Changing the question starts a fresh poll.
+        <h2 className="text-lg font-semibold text-gray-900">Fan polls</h2>
+        <p className="text-sm text-gray-500">
+          Polls and predictions are edited on their own page, including race-week questions and Other write-ins.
         </p>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Question</label>
-          <input
-            value={content.poll.question}
-            onChange={(e) => setContent({ ...content, poll: { ...content.poll, question: e.target.value } })}
-            className={fieldClass}
-          />
-        </div>
-        {content.poll.options.map((opt, index) => (
-          <div key={opt.id} className="flex gap-2">
-            <input
-              value={opt.label}
-              onChange={(e) => {
-                const options = content.poll.options.map((o, i) =>
-                  i === index ? { ...o, label: e.target.value } : o,
-                )
-                setContent({ ...content, poll: { ...content.poll, options } })
-              }}
-              className={fieldClass}
-            />
-            {content.poll.options.length > 2 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setContent({
-                    ...content,
-                    poll: {
-                      ...content.poll,
-                      options: content.poll.options.filter((_, i) => i !== index),
-                    },
-                  })
-                }
-                className="p-2 text-gray-400 hover:text-red-600"
-                aria-label="Remove option"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            )}
-          </div>
-        ))}
-        {content.poll.options.length < 6 && (
-          <button
-            type="button"
-            onClick={() =>
-              setContent({
-                ...content,
-                poll: {
-                  ...content.poll,
-                  options: [...content.poll.options, { id: `option-${Date.now()}`, label: '' }],
-                },
-              })
-            }
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-600 hover:text-gray-900"
-          >
-            <Plus className="w-4 h-4" /> Add option
-          </button>
-        )}
+        <Link to="/admin/polls" className="inline-flex text-sm font-semibold text-primary hover:underline">
+          Open polls
+        </Link>
       </section>
     </div>
   )

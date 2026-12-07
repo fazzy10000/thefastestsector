@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -16,6 +16,7 @@ import MediaPicker from '../../components/admin/MediaPicker'
 import { CATEGORY_LABELS } from '../../lib/types'
 import type { Category, Quiz, QuizQuestion } from '../../lib/types'
 import { slugify, slugifyDraft } from '../../lib/slug'
+import { isTrueFalseQuestion, quizQuestionShapeError, TRUE_FALSE_OPTIONS } from '../../lib/quiz'
 
 const CATEGORIES = Object.keys(CATEGORY_LABELS) as Category[]
 
@@ -46,6 +47,9 @@ export default function QuizEditor() {
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(!isNew)
   const [libraryOpen, setLibraryOpen] = useState(false)
+  const multipleChoiceDrafts = useRef(
+    new Map<string, { options: string[]; correctIndex: number }>(),
+  )
 
   useEffect(() => {
     if (!id) return
@@ -87,6 +91,33 @@ export default function QuizEditor() {
     )
   }
 
+  const setQuestionType = (index: number, type: 'multiple' | 'true-false') => {
+    setQuestions((prev) =>
+      prev.map((q, i) => {
+        if (i !== index) return q
+        if (type === 'true-false') {
+          if (!isTrueFalseQuestion(q)) {
+            multipleChoiceDrafts.current.set(q.id, {
+              options: [...q.options],
+              correctIndex: q.correctIndex,
+            })
+          }
+          return {
+            ...q,
+            options: [...TRUE_FALSE_OPTIONS],
+            correctIndex: q.correctIndex <= 1 ? q.correctIndex : 0,
+          }
+        }
+        const saved = multipleChoiceDrafts.current.get(q.id)
+        return {
+          ...q,
+          options: saved ? [...saved.options] : ['', '', '', ''],
+          correctIndex: saved ? saved.correctIndex : 0,
+        }
+      }),
+    )
+  }
+
   const addQuestion = () => {
     setQuestions((prev) => [...prev, emptyQuestion()])
   }
@@ -112,8 +143,15 @@ export default function QuizEditor() {
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i]!
       if (!q.question.trim()) return `Question ${i + 1}: text is required.`
-      if (q.options.some((o) => !o.trim())) return `Question ${i + 1}: all four options are required.`
-      if (q.correctIndex < 0 || q.correctIndex > 3) return `Question ${i + 1}: pick a correct answer.`
+      if (isTrueFalseQuestion(q)) {
+        if (q.correctIndex !== 0 && q.correctIndex !== 1) return `Question ${i + 1}: pick True or False.`
+      } else if (q.options.length !== 4 || q.options.some((o) => !o.trim())) {
+        return `Question ${i + 1}: all four options are required.`
+      } else if (q.correctIndex < 0 || q.correctIndex > 3) {
+        return `Question ${i + 1}: pick a correct answer.`
+      }
+      const shape = quizQuestionShapeError(q, i)
+      if (shape) return shape
       if (!q.explanation.trim()) return `Question ${i + 1}: add a short explanation.`
     }
     return null
@@ -352,26 +390,54 @@ export default function QuizEditor() {
                 />
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3">
-                {q.options.map((opt, oi) => (
-                  <div key={oi}>
-                    <label className="block text-xs font-medium text-gray-600 mb-1">
-                      Option {oi + 1}
-                    </label>
+              <fieldset>
+                <legend className="text-xs font-medium text-gray-600 mb-2">Question type</legend>
+                <div className="flex flex-wrap gap-3">
+                  <label className="inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
                     <input
-                      type="text"
-                      value={opt}
-                      onChange={(e) => updateOption(qi, oi, e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
+                      type="radio"
+                      name={`type-${q.id}`}
+                      checked={!isTrueFalseQuestion(q)}
+                      onChange={() => setQuestionType(qi, 'multiple')}
+                      className="text-primary focus:ring-primary"
                     />
-                  </div>
-                ))}
-              </div>
+                    Multiple choice
+                  </label>
+                  <label className="inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
+                    <input
+                      type="radio"
+                      name={`type-${q.id}`}
+                      checked={isTrueFalseQuestion(q)}
+                      onChange={() => setQuestionType(qi, 'true-false')}
+                      className="text-primary focus:ring-primary"
+                    />
+                    True / False
+                  </label>
+                </div>
+              </fieldset>
+
+              {!isTrueFalseQuestion(q) && (
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {q.options.map((opt, oi) => (
+                    <div key={oi}>
+                      <label className="block text-xs font-medium text-gray-600 mb-1">
+                        Option {oi + 1}
+                      </label>
+                      <input
+                        type="text"
+                        value={opt}
+                        onChange={(e) => updateOption(qi, oi, e.target.value)}
+                        className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <fieldset>
                 <legend className="text-xs font-medium text-gray-600 mb-2">Correct answer</legend>
                 <div className="flex flex-wrap gap-3">
-                  {[0, 1, 2, 3].map((ci) => (
+                  {(isTrueFalseQuestion(q) ? [0, 1] : [0, 1, 2, 3]).map((ci) => (
                     <label key={ci} className="inline-flex items-center gap-2 text-sm text-gray-800 cursor-pointer">
                       <input
                         type="radio"
@@ -380,7 +446,7 @@ export default function QuizEditor() {
                         onChange={() => updateQuestion(qi, { correctIndex: ci })}
                         className="text-primary focus:ring-primary"
                       />
-                      Option {ci + 1}
+                      {isTrueFalseQuestion(q) ? TRUE_FALSE_OPTIONS[ci] : `Option ${ci + 1}`}
                     </label>
                   ))}
                 </div>

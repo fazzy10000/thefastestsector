@@ -196,6 +196,10 @@ describe('app shell routes', () => {
   it('serves known games, interactive sections, and series pages', () => {
     expect(shellDecision('/games/lights-out')).toEqual({ type: 'shell' })
     expect(shellDecision('/interactive/polls')).toEqual({ type: 'shell' })
+    expect(shellDecision('/interactive/polls/best-wheel-to-wheel')).toEqual({ type: 'shell' })
+    expect(shellDecision('/interactive/predictions/monaco-winner')).toEqual({ type: 'shell' })
+    expect(shellDecision('/interactive/polls/best-wheel-to-wheel/extra')).toEqual({ type: 'none' })
+    expect(shellDecision('/interactive/games/lights-out')).toEqual({ type: 'none' })
     expect(shellDecision('/formula-1')).toEqual({ type: 'shell' })
     expect(shellDecision('/formula-1/drivers')).toEqual({ type: 'shell' })
     expect(shellDecision('/formula-1/drivers/max-verstappen')).toEqual({ type: 'shell' })

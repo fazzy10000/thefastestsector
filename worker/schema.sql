@@ -303,3 +303,64 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 
 CREATE INDEX IF NOT EXISTS idx_password_resets_email ON password_resets(email);
+
+CREATE TABLE IF NOT EXISTS polls (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  slug TEXT NOT NULL UNIQUE,
+  description TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT 'formula-1',
+  kind TEXT NOT NULL DEFAULT 'poll',
+  featured_image TEXT NOT NULL DEFAULT '',
+  questions_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'draft',
+  closes_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_polls_status_kind ON polls(status, kind, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS poll_votes (
+  id TEXT PRIMARY KEY,
+  poll_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  option_id TEXT NOT NULL,
+  other_text TEXT NOT NULL DEFAULT '',
+  other_key TEXT NOT NULL DEFAULT '',
+  voter_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(poll_id, question_id, voter_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes(poll_id, question_id, option_id);
+
+CREATE TABLE IF NOT EXISTS poll_hidden_writeins (
+  poll_id TEXT NOT NULL,
+  question_id TEXT NOT NULL,
+  other_key TEXT NOT NULL,
+  PRIMARY KEY (poll_id, question_id, other_key)
+);
+
+CREATE TABLE IF NOT EXISTS poll_vote_requests (
+  voter_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_poll_vote_requests_voter ON poll_vote_requests(voter_id, created_at);
+
+INSERT OR IGNORE INTO polls (id, title, slug, description, category, kind, featured_image, questions_json, status, closes_at, created_at, updated_at)
+VALUES (
+  'seed-wheel-to-wheel',
+  'Which series delivers the best wheel-to-wheel racing right now?',
+  'best-wheel-to-wheel',
+  'Cast your vote and see what other fans think.',
+  'other',
+  'poll',
+  '',
+  '[{"id":"series","prompt":"Which series delivers the best wheel-to-wheel racing right now?","options":[{"id":"f1","label":"Formula 1"},{"id":"indycar","label":"IndyCar"},{"id":"fe","label":"Formula E"},{"id":"feeder","label":"Feeder Series (F2/F3)"}]}]',
+  'published',
+  NULL,
+  1704067200000,
+  1704067200000
+);

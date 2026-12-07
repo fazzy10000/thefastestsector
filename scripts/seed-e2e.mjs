@@ -411,6 +411,31 @@ try {
     basePubTs,
   )
 
+  const predictionQuestions = [
+    {
+      id: 'winner',
+      prompt: 'Who wins the Monaco Grand Prix?',
+      options: [
+        { id: 'verstappen', label: 'Max Verstappen' },
+        { id: 'leclerc', label: 'Charles Leclerc' },
+        { id: 'norris', label: 'Lando Norris' },
+      ],
+    },
+  ]
+  db.prepare(
+    `INSERT OR REPLACE INTO polls
+     (id, title, slug, description, category, kind, featured_image, questions_json, status, closes_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'formula-1', 'prediction', '', ?, 'published', NULL, ?, ?)`,
+  ).run(
+    'e2e-prediction-monaco',
+    'Who wins the Monaco GP?',
+    'e2e-monaco-winner',
+    'Call the winner before lights out.',
+    JSON.stringify(predictionQuestions),
+    basePubTs,
+    basePubTs,
+  )
+
   // 5. Newsletter & subscribers
   db.prepare(
     `INSERT OR REPLACE INTO newsletters
