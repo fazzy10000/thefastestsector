@@ -54,6 +54,9 @@ const CATEGORY_STANDINGS: Record<string, StandingsSeriesId> = {
   'f1-academy': 'f1-academy',
 }
 
+const FEATURES_HUB_TAGLINE =
+  'Features, interviews and longer reads from Formula 1, IndyCar, Formula E, feeder series and more.'
+
 const CATEGORY_TAGLINES: Record<string, string> = {
   news: 'The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.',
   'formula-1': 'The latest news, results, features in the world of Formula 1.',
@@ -149,8 +152,11 @@ export default function CategoryPage() {
     void fetchArticles(opts)
   }, [fetchArticles, cat, isNewsHub, contentTypeForTab, page])
 
-  const label = isNewsHub ? 'News' : (CATEGORY_LABELS[cat] ?? 'Other')
-  const tagline = CATEGORY_TAGLINES[isNewsHub ? 'news' : cat] ?? ''
+  const isFeaturesHub = isNewsHub && activeTab === 'features'
+  const label = isFeaturesHub ? 'Features' : isNewsHub ? 'News' : (CATEGORY_LABELS[cat] ?? 'Other')
+  const tagline = isFeaturesHub
+    ? FEATURES_HUB_TAGLINE
+    : (CATEGORY_TAGLINES[isNewsHub ? 'news' : cat] ?? '')
   const categorySeries = useMemo(
     () => (isNewsHub ? [] : (CATEGORY_SERIES[cat] ?? [])),
     [isNewsHub, cat],

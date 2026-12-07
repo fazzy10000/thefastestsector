@@ -1,25 +1,49 @@
 import { Link, useParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
 import { Trophy, Target, BarChart2, Award, HelpCircle, Gamepad2, ChevronRight } from 'lucide-react'
 import SEO from '../components/SEO'
-import FanPoll from '../components/FanPoll'
+import PollList from '../components/PollList'
+import RacingLoader from '../components/RacingLoader'
+import { api } from '../lib/api'
 import { interactiveSection } from '../lib/interactiveSections'
+import type { PollSummary } from '../lib/types'
 import NotFound from './NotFound'
 
 const FEATURES = [
   { key: 'quizzes', icon: HelpCircle, title: 'Quizzes', desc: 'Test your motorsport knowledge across all series.', href: '/quizzes', available: true },
   { key: 'games', icon: Gamepad2, title: 'Games', desc: 'Fifteen mini-games: reactions, pit stops, flags, strategy and memory.', href: '/games', available: true },
-  { key: 'polls', icon: BarChart2, title: 'Fan Poll', desc: 'Cast your vote and see what other fans think.', href: '/interactive/polls', available: true },
-  { key: 'predictions', icon: Target, title: 'Predictions', desc: 'Make your predictions before each race weekend.', href: '/interactive/predictions', available: false },
+  { key: 'polls', icon: BarChart2, title: 'Fan Polls', desc: 'Cast your vote and see what other fans think.', href: '/interactive/polls', available: true },
+  { key: 'predictions', icon: Target, title: 'Predictions', desc: 'Make your predictions before each race weekend.', href: '/interactive/predictions', available: true },
   { key: 'rankings', icon: Award, title: 'Championship Standings', desc: 'Live championship tables across the series we cover.', href: '/standings', available: true },
   { key: 'challenges', icon: Trophy, title: 'Challenges', desc: 'Compete in seasonal challenges and win prizes.', href: '/interactive/challenges', available: false },
 ]
 
 export default function InteractivePage() {
   const { section } = useParams<{ section?: string }>()
-
-  if (section && !interactiveSection(section)) return <NotFound />
+  const known = !section || Boolean(interactiveSection(section))
   const current = FEATURES.find((f) => f.key === section) ?? null
-  const showPoll = section === 'polls'
+  const showList = section === 'polls' || section === 'predictions'
+  const [polls, setPolls] = useState<PollSummary[] | null>(null)
+
+  useEffect(() => {
+    if (!showList) return
+    let cancelled = false
+    setPolls(null)
+    const kind = section === 'predictions' ? 'prediction' : 'poll'
+    ;(async () => {
+      try {
+        const data = await api<{ polls: PollSummary[] }>(`/api/polls?kind=${kind}`)
+        if (!cancelled) setPolls(data.polls)
+      } catch {
+        if (!cancelled) setPolls([])
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [section, showList])
+
+  if (!known) return <NotFound />
 
   return (
     <div className="min-h-screen bg-surface-light dark:bg-surface-dark">
@@ -43,13 +67,13 @@ export default function InteractivePage() {
         </div>
       </section>
 
-      {showPoll && (
+      {showList && (
         <section className="max-w-4xl mx-auto px-4 py-12">
-          <FanPoll />
+          {polls ? <PollList polls={polls} kind={section === 'predictions' ? 'prediction' : 'poll'} /> : <RacingLoader message="Loading..." />}
         </section>
       )}
 
-      {!showPoll && (
+      {!showList && (
         <section className="max-w-4xl mx-auto px-4 py-12">
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {FEATURES.map(({ icon: Icon, key, title, desc, href, available }) => (

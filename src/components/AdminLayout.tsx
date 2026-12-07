@@ -18,6 +18,7 @@ import {
   Upload,
   Search,
   Trophy,
+  BarChart2,
   Gamepad2,
   Mail,
   Inbox,
@@ -44,6 +45,7 @@ const NAV: NavItem[] = [
   { label: 'New Article', path: '/admin/new', icon: PlusCircle, tour: 'nav-new-article' },
   { label: 'Newsletters', path: '/admin/newsletter', icon: Mail, requiredAction: 'manage_newsletter' as const },
   { label: 'Quizzes', path: '/admin/quizzes', icon: Trophy },
+  { label: 'Polls', path: '/admin/polls', icon: BarChart2 },
   { label: 'Games', path: '/admin/games', icon: Gamepad2 },
   { label: 'Authors', path: '/admin/authors', icon: Users },
   { label: 'Meet the Team', path: '/admin/meet-the-team', icon: UserRound },
@@ -89,7 +91,9 @@ export default function AdminLayout() {
           const isActive =
             item.path === '/admin/quizzes'
               ? location.pathname.startsWith('/admin/quiz')
-              : item.path === '/admin/newsletter'
+              : item.path === '/admin/polls'
+                ? location.pathname.startsWith('/admin/poll')
+                : item.path === '/admin/newsletter'
                 ? location.pathname.startsWith('/admin/newsletter')
                 : item.path === '/admin/media'
                   ? location.pathname.startsWith('/admin/media') || location.pathname.startsWith('/admin/image-tools')

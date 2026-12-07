@@ -271,6 +271,64 @@ export interface Quiz {
   updatedAt: number
 }
 
+export interface PollOption {
+  id: string
+  label: string
+}
+
+export interface PollQuestion {
+  id: string
+  prompt: string
+  options: PollOption[]
+}
+
+export interface PollSummary {
+  id: string
+  title: string
+  slug: string
+  description: string
+  category: Category
+  kind: 'poll' | 'prediction'
+  featuredImage: string
+  status: 'draft' | 'published'
+  closesAt: number | null
+  createdAt: number
+  updatedAt: number
+  questionCount: number
+  voterCount: number
+  isOpen: boolean
+}
+
+export interface Poll extends PollSummary {
+  questions: PollQuestion[]
+}
+
+export interface PollAnswer {
+  questionId: string
+  optionId: string
+  otherText: string
+}
+
+export interface PollWriteIn {
+  text: string
+  count: number
+  key?: string
+  hidden?: boolean
+}
+
+export interface PollQuestionResult {
+  questionId: string
+  total: number
+  options: { optionId: string; count: number; percent: number }[]
+  other: { count: number; percent: number; writeIns: PollWriteIn[] }
+}
+
+export interface PollDetail {
+  poll: Poll
+  myAnswers: PollAnswer[]
+  results: PollQuestionResult[]
+}
+
 export type NewsletterEdition = 'all'
 
 export interface Newsletter {

@@ -7,6 +7,7 @@ import { wordpressDisplayUrl } from '../src/lib/wordpressImage'
 import type { Env } from './env'
 import { cachedResolvePillar } from './pillarPages'
 import { ARTICLE_PRERENDER_BY_SLUG } from './articleSql'
+import { ensurePollTables } from './polls'
 import { articlePublicPath, CANONICAL_ORIGIN, normalizePath, shellDecision } from './routing'
 
 const NAV: { href: string; label: string }[] = [
@@ -464,6 +465,27 @@ export async function buildDocument(
         markup: pageMarkup(found.title, `<p>${escapeHtml(found.description)}</p>`),
         type: 'website',
       }
+    }
+  }
+
+  const pollPage = path.match(/^\/interactive\/(polls|predictions)\/([^/]+)$/)
+  if (pollPage) {
+    await ensurePollTables(env)
+    const row = await env.DB.prepare(
+      `SELECT title, description FROM polls WHERE slug = ? AND status = 'published' LIMIT 1`,
+    )
+      .bind(decodeURIComponent(pollPage[2]))
+      .first<{ title: string; description: string }>()
+    const fallback = pollPage[1] === 'predictions' ? 'Prediction' : 'Fan poll'
+    const title = row?.title || fallback
+    const description = row?.description || 'Cast your vote and see what other fans think.'
+    return {
+      documentTitle: documentTitle(title),
+      heading: title,
+      description: metaDescription(description),
+      canonicalUrl,
+      markup: pageMarkup(title, `<p>${escapeHtml(description)}</p>`),
+      type: 'website',
     }
   }
 

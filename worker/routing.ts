@@ -234,6 +234,8 @@ export function shellDecision(pathname: string): ShellDecision {
   const game = path.match(/^\/games\/([^/]+)$/)
   if (game) return GAMES.some((item) => item.id === game[1]) ? { type: 'shell' } : { type: 'none' }
 
+  if (/^\/interactive\/(?:polls|predictions)\/[^/]+$/.test(path)) return { type: 'shell' }
+
   const section = path.match(/^\/interactive\/([^/]+)$/)
   if (section) return interactiveSection(section[1]) ? { type: 'shell' } : { type: 'none' }
 

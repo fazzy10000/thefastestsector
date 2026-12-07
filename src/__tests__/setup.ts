@@ -1,40 +1,46 @@
-import '@testing-library/jest-dom/vitest'
+﻿import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 
-// Node 25+ exposes a global localStorage getter that returns undefined unless
-// --localstorage-file is set, which shadows jsdom and breaks tests that call
-// localStorage at import time. Install a working Storage when that happens.
-function createMemoryStorage(): Storage {
-  const store = new Map<string, string>()
-  return {
+// Node 25+ exposes a global localStorage that stays undefined unless
+// --localstorage-file is set, which hides jsdom's storage from the tests.
+function installTestStorage() {
+  const fromWindow = window.localStorage
+  if (fromWindow && fromWindow !== (globalThis as { localStorage?: Storage }).localStorage) {
+    try {
+      fromWindow.getItem('tfs-storage-probe')
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: fromWindow,
+      })
+      return
+    } catch {
+      // fall through to an in-memory store
+    }
+  }
+  const memory = new Map<string, string>()
+  const storage: Storage = {
     get length() {
-      return store.size
+      return memory.size
     },
     clear() {
-      store.clear()
+      memory.clear()
     },
-    getItem(key: string) {
-      return store.has(key) ? (store.get(key) ?? null) : null
+    getItem(key) {
+      return memory.has(key) ? memory.get(key)! : null
     },
-    key(index: number) {
-      return [...store.keys()][index] ?? null
+    key(index) {
+      return [...memory.keys()][index] ?? null
     },
-    removeItem(key: string) {
-      store.delete(key)
+    removeItem(key) {
+      memory.delete(key)
     },
-    setItem(key: string, value: string) {
-      store.set(String(key), String(value))
+    setItem(key, value) {
+      memory.set(String(key), String(value))
     },
   }
-}
-
-function ensureLocalStorage() {
-  if (typeof globalThis.localStorage?.clear === 'function') return
-
-  const storage =
-    typeof window.localStorage?.clear === 'function' ? window.localStorage : createMemoryStorage()
-
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     enumerable: true,
@@ -49,7 +55,7 @@ function ensureLocalStorage() {
   })
 }
 
-ensureLocalStorage()
+installTestStorage()
 
 afterEach(() => {
   cleanup()

@@ -25,8 +25,10 @@ import TeamManager from './pages/admin/TeamManager'
 import ApplicationsPage from './pages/admin/ApplicationsPage'
 import ImportPage from './pages/admin/ImportPage'
 import QuizList from './pages/admin/QuizList'
+import PollList from './pages/admin/PollList'
 import GamesAdmin from './pages/admin/GamesAdmin'
 import QuizEditor from './pages/admin/QuizEditor'
+import PollEditor from './pages/admin/PollEditor'
 import SEODashboard from './pages/admin/SEODashboard'
 import SitemapPage from './pages/admin/SitemapPage'
 import StatsPage from './pages/admin/StatsPage'
@@ -39,6 +41,7 @@ import ResetPassword from './pages/admin/ResetPassword'
 import NotFound from './pages/NotFound'
 import SectorSweep from './pages/SectorSweep'
 import InteractivePage from './pages/InteractivePage'
+import PollPage from './pages/PollPage'
 import GamesPage from './pages/GamesPage'
 import Join from './pages/Join'
 import Privacy from './pages/Privacy'
@@ -80,6 +83,8 @@ export default function App() {
           <Route path="/unsubscribe" element={<Unsubscribe />} />
           <Route path="/sector-sweep" element={<SectorSweep />} />
           <Route path="/interactive" element={<InteractivePage />} />
+          <Route path="/interactive/polls/:slug" element={<PollPage />} />
+          <Route path="/interactive/predictions/:slug" element={<PollPage />} />
           <Route path="/interactive/:section" element={<InteractivePage />} />
           <Route path="/games" element={<GamesPage />} />
           <Route path="/games/:gameId" element={<GamesPage />} />
@@ -131,9 +136,12 @@ export default function App() {
           <Route path="/admin/newsletter/edit/:id" element={<NewsletterEditor />} />
           <Route path="/admin/import" element={<ImportPage />} />
           <Route path="/admin/quizzes" element={<QuizList />} />
+          <Route path="/admin/polls" element={<PollList />} />
           <Route path="/admin/games" element={<GamesAdmin />} />
           <Route path="/admin/quiz/new" element={<QuizEditor />} />
           <Route path="/admin/quiz/edit/:id" element={<QuizEditor />} />
+          <Route path="/admin/poll/new" element={<PollEditor />} />
+          <Route path="/admin/poll/edit/:id" element={<PollEditor />} />
         </Route>
       </Routes>
       </BrowserRouter>

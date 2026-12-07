@@ -3,13 +3,31 @@ import { Link, useLocation } from 'react-router-dom'
 import { formatDistanceToNow } from 'date-fns'
 import { ChevronRight } from 'lucide-react'
 import ArticleCard from '../components/ArticleCard'
+import SeriesCalendar, { type CalendarGroup } from '../components/SeriesCalendar'
 import SEO from '../components/SEO'
 import StoryImage from '../components/StoryImage'
 import { useArticles } from '../hooks/useArticles'
 import { articlePath } from '../lib/articlePath'
-import { isPillarPath, seriesPillar, type PillarView } from '../lib/pillars'
+import { isPillarPath, seriesPillar, type PillarCalendarSeries, type PillarView } from '../lib/pillars'
 import { CATEGORY_COLORS, CATEGORY_LABELS, type Article, type Category } from '../lib/types'
 import NotFound from './NotFound'
+
+const CALENDAR_GROUP_LABEL: Record<PillarCalendarSeries, string> = {
+  f1: 'Formula 1',
+  f2: 'Formula 2',
+  f3: 'Formula 3',
+  fe: 'Formula E',
+  indycar: 'IndyCar',
+  'f1-academy': 'F1 Academy',
+}
+
+function calendarGroups(schedule: readonly string[] | undefined): CalendarGroup[] | undefined {
+  if (!schedule || schedule.length < 2) return undefined
+  return schedule.map((id) => ({
+    id: id as PillarCalendarSeries,
+    label: CALENDAR_GROUP_LABEL[id as PillarCalendarSeries] ?? id,
+  }))
+}
 
 function timeAgo(ts: number | null | undefined): string {
   if (!ts || Number.isNaN(ts)) return ''
@@ -237,21 +255,12 @@ export default function PillarPage() {
           ))}
         </ul>
       )}
-      {view.events && view.events.length > 0 && (
-        <ul className="space-y-2 mb-8">
-          {view.events.map((event) => (
-            <li key={`${event.name}-${event.detail}`}>
-              {event.href ? (
-                <Link to={event.href} className="font-semibold text-text-primary dark:text-white hover:text-primary">
-                  {event.name}
-                </Link>
-              ) : (
-                <span className="font-semibold text-text-primary dark:text-white">{event.name}</span>
-              )}
-              <span className="text-sm text-text-secondary dark:text-white/55"> {event.detail}</span>
-            </li>
-          ))}
-        </ul>
+      {view.kind === 'calendar' && (
+        <SeriesCalendar
+          events={view.events ?? []}
+          seriesLabel={series?.label ?? view.title.replace(/ calendar$/i, '')}
+          groups={calendarGroups(series?.schedule)}
+        />
       )}
       {view.kind === 'series' && stories.length > 0 ? (
         <SeriesNews articles={stories} category={series?.category || 'news'} />
