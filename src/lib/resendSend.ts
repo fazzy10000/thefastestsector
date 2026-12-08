@@ -1,4 +1,4 @@
-import { wrapNewsletterHtml } from './newsletterHtml'
+import { compileNewsletterEmail } from './newsletterHtml'
 import {
   SITE_ORIGIN,
   buildUnsubscribeUrl,
@@ -80,12 +80,18 @@ async function buildEmailPayload(input: {
 }) {
   const token = await makeUnsubscribeToken(input.to, input.secret)
   const unsubscribeUrl = buildUnsubscribeUrl(input.siteOrigin, input.to, token)
-  const wrapped = wrapNewsletterHtml(input.html, input.previewText, { unsubscribeUrl })
+  const compiled = compileNewsletterEmail(input.html, {
+    subject: input.subject,
+    previewText: input.previewText,
+    unsubscribeUrl,
+    siteOrigin: input.siteOrigin,
+  })
   return {
     from: input.from,
     to: [input.to],
     subject: input.subject,
-    html: wrapped,
+    html: compiled.html,
+    text: compiled.text,
     headers: {
       'List-Unsubscribe': `<${unsubscribeUrl}>`,
       'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',

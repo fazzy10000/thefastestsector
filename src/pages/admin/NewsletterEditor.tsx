@@ -10,12 +10,17 @@ import {
   Bold,
   FolderOpen,
   Heading2,
+  Heading3,
   Image as ImageIcon,
   Italic,
   Link2,
   List,
   Loader2,
+  Minus,
   Monitor,
+  MousePointerClick,
+  Newspaper,
+  Quote,
   Save,
   Send,
   Smartphone,
@@ -24,17 +29,32 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../hooks/useAuth'
 import { useNewsletters } from '../../hooks/useNewsletters'
+import { useArticles } from '../../hooks/useArticles'
 import { useImageUpload } from '../../hooks/useImageUpload'
 import { useMediaLibrary } from '../../hooks/useMediaLibrary'
 import MediaPicker from '../../components/admin/MediaPicker'
 import { getNewsletterSendStatus, sendNewsletterEmails } from '../../lib/sendNewsletter'
-import { NEWSLETTER_TEMPLATES, wrapNewsletterHtml } from '../../lib/newsletterHtml'
-import type { Newsletter } from '../../lib/types'
+import { NEWSLETTER_TEMPLATES, compileNewsletterEmail } from '../../lib/newsletterHtml'
+import { articlePath } from '../../lib/articlePath'
+import type { Article, Newsletter } from '../../lib/types'
+
+const NewsletterLinkExtension = LinkExtension.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      'data-tfs-cta': {
+        default: null,
+        parseHTML: (el) => el.getAttribute('data-tfs-cta'),
+        renderHTML: (attrs) => (attrs['data-tfs-cta'] ? { 'data-tfs-cta': 'true' } : {}),
+      },
+    }
+  },
+})
 
 const NEWSLETTER_EDITOR_EXTENSIONS = [
   StarterKit,
   ImageExtension.configure({ inline: false, allowBase64: true }),
-  LinkExtension.configure({ openOnClick: false }),
+  NewsletterLinkExtension.configure({ openOnClick: false }),
   Placeholder.configure({ placeholder: 'Write this month’s Sector Sweep…' }),
 ]
 
@@ -80,10 +100,21 @@ export default function NewsletterEditor() {
   const [templateModalOpen, setTemplateModalOpen] = useState(false)
   const [templateName, setTemplateName] = useState('')
   const [templateDescription, setTemplateDescription] = useState('')
-  const previewFrameRef = useRef<HTMLDivElement>(null)
-  const [previewScale, setPreviewScale] = useState(1)
+  const [ctaModalOpen, setCtaModalOpen] = useState(false)
+  const [ctaLabel, setCtaLabel] = useState('Read the full story →')
+  const [ctaUrl, setCtaUrl] = useState('https://thefastestsector.com')
+  const [articleModalOpen, setArticleModalOpen] = useState(false)
+  const [articleQuery, setArticleQuery] = useState('')
+  const [pickerArticles, setPickerArticles] = useState<Article[]>([])
+  const [loadingArticles, setLoadingArticles] = useState(false)
+  const { fetchArticles } = useArticles()
+  const previewPaneRef = useRef<HTMLDivElement>(null)
+  const [paneWidth, setPaneWidth] = useState(0)
 
   const emailWidth = previewWidth === 'mobile' ? 375 : 600
+  const frameWidth = paneWidth > 0 ? Math.min(emailWidth, paneWidth) : emailWidth
+  const previewScale = frameWidth / emailWidth
+  const frameHeight = Math.round(640 * previewScale)
 
   const editor = useEditor(
     {
@@ -299,26 +330,83 @@ export default function NewsletterEditor() {
     }
   }
 
-  const previewHtml = wrapNewsletterHtml(editor?.getHTML() || content, previewText, {
+  const escapeHtmlText = (value: string) =>
+    value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+
+  const insertCtaButton = () => {
+    const label = ctaLabel.trim() || 'Read more'
+    const rawUrl = ctaUrl.trim()
+    if (!rawUrl) return
+    const href = /^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/') ? rawUrl : `https://${rawUrl}`
+    editor
+      ?.chain()
+      .focus()
+      .insertContent(`<p><a href="${escapeHtmlText(href)}" data-tfs-cta="true">${escapeHtmlText(label)}</a></p>`)
+      .run()
+    setCtaModalOpen(false)
+  }
+
+  const openArticlePicker = async () => {
+    setArticleModalOpen(true)
+    setArticleQuery('')
+    if (pickerArticles.length > 0) return
+    setLoadingArticles(true)
+    try {
+      const list = await fetchArticles({ status: 'published', limit: 30, fields: 'summary' })
+      setPickerArticles(list)
+    } catch {
+      setError('Could not load published articles.')
+    } finally {
+      setLoadingArticles(false)
+    }
+  }
+
+  const insertArticleCard = (article: Article) => {
+    if (!editor) return
+    const hasContent = (editor.getText() || '').trim().length > 0
+    const url = `https://thefastestsector.com${articlePath(article)}`
+    const parts: string[] = []
+    if (hasContent) parts.push('<hr />')
+    if (article.featuredImage) {
+      parts.push(`<img src="${escapeHtmlText(article.featuredImage)}" alt="${escapeHtmlText(article.title)}" />`)
+    }
+    parts.push(`<h3>${escapeHtmlText(article.title)}</h3>`)
+    if (article.excerpt?.trim()) {
+      parts.push(`<p>${escapeHtmlText(article.excerpt.trim())}</p>`)
+    }
+    parts.push(`<p><a href="${escapeHtmlText(url)}" data-tfs-cta="true">Read the full story →</a></p>`)
+    editor.chain().focus().insertContent(parts.join('')).run()
+    setArticleModalOpen(false)
+  }
+
+  const previewHtml = compileNewsletterEmail(editor?.getHTML() || content, {
+    subject: subject.trim() || 'Sector Sweep — The Fastest Sector',
+    previewText,
     forPreview: true,
     bannerUrl:
       typeof window !== 'undefined'
         ? `${window.location.origin}/sector-sweep-email-banner.png`
         : '/sector-sweep-email-banner.png',
-  })
+  }).html
 
   useEffect(() => {
-    const el = previewFrameRef.current
+    const el = previewPaneRef.current
     if (!el) return
     const update = () => {
-      const available = el.clientWidth
-      setPreviewScale(available > 0 ? Math.min(1, available / emailWidth) : 1)
+      const styles = getComputedStyle(el)
+      const pad =
+        (Number.parseFloat(styles.paddingLeft) || 0) + (Number.parseFloat(styles.paddingRight) || 0)
+      setPaneWidth(Math.max(0, el.clientWidth - pad))
     }
     update()
     const ro = new ResizeObserver(update)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [emailWidth])
+  }, [])
 
   if (loadingDoc) {
     return <p className="text-gray-500 text-sm">Loading…</p>
@@ -393,7 +481,7 @@ export default function NewsletterEditor() {
       {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
       {notice && <p className="mb-4 text-sm text-green-700">{notice}</p>}
 
-      <div className="grid xl:grid-cols-[minmax(0,1fr)_420px] gap-6 items-start">
+      <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(360px,560px)] gap-6 items-start">
         <div className="space-y-4">
           <div>
             <div className="flex items-center justify-between gap-2 mb-2">
@@ -514,27 +602,61 @@ export default function NewsletterEditor() {
             <label className="block text-sm font-medium text-gray-700 mb-1.5">Body</label>
             <div className="border border-gray-300 rounded-lg overflow-hidden bg-white">
               <div className="flex flex-wrap items-center gap-1 px-2 py-1.5 border-b border-gray-200 bg-gray-50">
-                <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Heading">
+                <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 2 }).run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Heading 2" title="Section heading (H2)">
                   <Heading2 className="w-4 h-4" />
                 </button>
-                <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Bold">
+                <button type="button" onClick={() => editor?.chain().focus().toggleHeading({ level: 3 }).run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Heading 3" title="Subheading (H3)">
+                  <Heading3 className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => editor?.chain().focus().toggleBold().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Bold" title="Bold">
                   <Bold className="w-4 h-4" />
                 </button>
-                <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Italic">
+                <button type="button" onClick={() => editor?.chain().focus().toggleItalic().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Italic" title="Italic">
                   <Italic className="w-4 h-4" />
                 </button>
-                <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="List">
+                <button type="button" onClick={() => editor?.chain().focus().toggleBulletList().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="List" title="Bullet list">
                   <List className="w-4 h-4" />
                 </button>
-                <button type="button" onClick={addLink} className="p-1.5 rounded hover:bg-gray-200" aria-label="Link">
+                <button type="button" onClick={() => editor?.chain().focus().toggleBlockquote().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Quote" title="Callout quote">
+                  <Quote className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => editor?.chain().focus().setHorizontalRule().run()} className="p-1.5 rounded hover:bg-gray-200" aria-label="Divider" title="Divider line">
+                  <Minus className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={addLink} className="p-1.5 rounded hover:bg-gray-200" aria-label="Link" title="Text link">
                   <Link2 className="w-4 h-4" />
                 </button>
+                <span className="h-4 w-px bg-gray-300 mx-0.5" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCtaLabel('Read the full story →')
+                    setCtaUrl('https://thefastestsector.com')
+                    setCtaModalOpen(true)
+                  }}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-200 rounded"
+                  title="Insert email CTA button"
+                >
+                  <MousePointerClick className="w-3.5 h-3.5" />
+                  Button
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openArticlePicker()}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-200 rounded"
+                  title="Insert a published TFS article"
+                >
+                  <Newspaper className="w-3.5 h-3.5" />
+                  Article
+                </button>
+                <span className="h-4 w-px bg-gray-300 mx-0.5" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={uploading}
                   className="p-1.5 rounded hover:bg-gray-200 disabled:opacity-50"
                   aria-label="Upload image"
+                  title="Upload image"
                 >
                   {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ImageIcon className="w-4 h-4" />}
                 </button>
@@ -604,10 +726,10 @@ export default function NewsletterEditor() {
               </div>
             </div>
 
-            <div className="p-3 space-y-3" style={{ backgroundColor: '#e5e7eb' }}>
+            <div ref={previewPaneRef} className="p-3 space-y-3" style={{ backgroundColor: '#e5e7eb' }}>
               <div
-                className="rounded-lg px-3 py-2.5 shadow-sm"
-                style={{ backgroundColor: '#ffffff' }}
+                className="rounded-lg px-3 py-2.5 shadow-sm mx-auto"
+                style={{ backgroundColor: '#ffffff', width: frameWidth, maxWidth: '100%' }}
               >
                 <p
                   className="text-[10px] font-bold uppercase tracking-wider mb-1"
@@ -627,13 +749,16 @@ export default function NewsletterEditor() {
               </div>
 
               <div
-                ref={previewFrameRef}
-                className="rounded-lg overflow-hidden shadow-sm mx-auto"
+                className={`mx-auto overflow-hidden shadow-md ${
+                  previewWidth === 'mobile' ? 'rounded-[1.35rem] ring-1 ring-black/15' : 'rounded-lg'
+                }`}
                 style={{
                   backgroundColor: '#f4f4f4',
-                  width: '100%',
-                  height: Math.round(640 * previewScale),
+                  width: frameWidth,
+                  height: frameHeight,
                 }}
+                data-preview-mode={previewWidth}
+                data-preview-width={emailWidth}
               >
                 <iframe
                   title="Newsletter email preview"
@@ -666,6 +791,137 @@ export default function NewsletterEditor() {
           editor?.chain().focus().setImage({ src: asset.url, alt: asset.alt || asset.name }).run()
         }}
       />
+
+      {ctaModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.65)' }}>
+          <div
+            className="tfs-admin-modal rounded-xl shadow-xl w-full max-w-md p-5"
+            style={{ backgroundColor: '#ffffff', color: '#111827' }}
+          >
+            <h2 className="text-lg font-bold mb-1" style={{ color: '#111827' }}>
+              Insert button
+            </h2>
+            <p className="text-sm mb-4" style={{ color: '#6b7280' }}>
+              Renders as a bulletproof email button in Gmail, Outlook, and Apple Mail.
+            </p>
+            <label className="block text-sm font-medium mb-1" style={{ color: '#374151' }}>
+              Button label
+            </label>
+            <input
+              value={ctaLabel}
+              onChange={(e) => setCtaLabel(e.target.value)}
+              className="w-full mb-3 px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-primary"
+              style={{ backgroundColor: '#ffffff', color: '#111827', border: '1px solid #e5e7eb' }}
+              placeholder="Read the full story →"
+              autoFocus
+            />
+            <label className="block text-sm font-medium mb-1" style={{ color: '#374151' }}>
+              Destination URL
+            </label>
+            <input
+              value={ctaUrl}
+              onChange={(e) => setCtaUrl(e.target.value)}
+              className="w-full mb-4 px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-primary"
+              style={{ backgroundColor: '#ffffff', color: '#111827', border: '1px solid #e5e7eb' }}
+              placeholder="https://thefastestsector.com/..."
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCtaModalOpen(false)}
+                className="px-4 py-2 text-sm rounded-lg"
+                style={{ border: '1px solid #e5e7eb', color: '#374151', backgroundColor: '#ffffff' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={insertCtaButton}
+                className="inline-flex items-center gap-2 px-4 py-2 text-sm bg-primary text-white rounded-lg"
+              >
+                Insert button
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {articleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.65)' }}>
+          <div
+            className="tfs-admin-modal rounded-xl shadow-xl w-full max-w-lg p-5 max-h-[80vh] flex flex-col"
+            style={{ backgroundColor: '#ffffff', color: '#111827' }}
+          >
+            <h2 className="text-lg font-bold mb-1" style={{ color: '#111827' }}>
+              Insert published article
+            </h2>
+            <p className="text-sm mb-3" style={{ color: '#6b7280' }}>
+              Drops in the cover photo, headline, summary, and a “Read the full story” button you can edit.
+            </p>
+            <input
+              value={articleQuery}
+              onChange={(e) => setArticleQuery(e.target.value)}
+              className="w-full mb-3 px-3 py-2 rounded-lg text-sm focus:outline-none focus:border-primary"
+              style={{ backgroundColor: '#ffffff', color: '#111827', border: '1px solid #e5e7eb' }}
+              placeholder="Filter articles by title…"
+              autoFocus
+            />
+            <div className="flex-1 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg mb-4">
+              {loadingArticles ? (
+                <p className="p-4 text-sm text-gray-500 flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Loading articles…
+                </p>
+              ) : (
+                pickerArticles
+                  .filter((a) =>
+                    !articleQuery.trim()
+                      ? true
+                      : a.title.toLowerCase().includes(articleQuery.trim().toLowerCase()),
+                  )
+                  .map((article) => (
+                    <button
+                      key={article.id}
+                      type="button"
+                      onClick={() => insertArticleCard(article)}
+                      className="w-full text-left px-3 py-2.5 hover:bg-gray-50 flex items-center gap-3 transition-colors"
+                    >
+                      {article.featuredImage ? (
+                        <img
+                          src={article.featuredImage}
+                          alt=""
+                          className="w-14 h-10 object-cover rounded shrink-0 bg-gray-100"
+                        />
+                      ) : null}
+                      <div className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-gray-900 truncate">
+                          {article.title}
+                        </span>
+                        {article.excerpt ? (
+                          <span className="block text-xs text-gray-500 truncate mt-0.5">
+                            {article.excerpt}
+                          </span>
+                        ) : null}
+                      </div>
+                    </button>
+                  ))
+              )}
+              {!loadingArticles && pickerArticles.length === 0 && (
+                <p className="p-4 text-sm text-gray-500">No published articles found.</p>
+              )}
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setArticleModalOpen(false)}
+                className="px-4 py-2 text-sm rounded-lg"
+                style={{ border: '1px solid #e5e7eb', color: '#374151', backgroundColor: '#ffffff' }}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {templateModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: 'rgba(0,0,0,0.65)' }}>

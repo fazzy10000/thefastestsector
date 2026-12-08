@@ -246,6 +246,22 @@ body {
   color: #2563eb;
   text-decoration: underline;
 }
+.tiptap a[data-tfs-cta="true"] {
+  display: inline-block;
+  background: #c8102e;
+  color: #ffffff !important;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 0.875rem;
+  padding: 0.5rem 1rem;
+  border-radius: 0.375rem;
+  margin: 0.25rem 0;
+}
+.tiptap hr {
+  border: 0;
+  border-top: 1px solid #e5e7eb;
+  margin: 1.25rem 0;
+}
 
 /* Checkerboard background for transparency preview */
 .checkerboard-bg {
