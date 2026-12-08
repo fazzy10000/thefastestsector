@@ -1,14 +1,88 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ActiveAdResponseSchema } from '../lib/contracts'
 import { normalizeExternalUrl } from '../lib/normalizeExternalUrl'
+import type { ActiveAdResponse, AdPlacement } from '../lib/types'
 
-export type AdPlacement = 'article-sidebar' | 'home' | 'in-article'
+export type { AdPlacement }
 
-type ActiveAd = {
-  id: string
-  placement: string
-  imageUrl: string
-  targetUrl: string
-  html: string
+declare global {
+  interface Window {
+    adsbygoogle?: unknown[]
+  }
+}
+
+let adsenseScriptPromise: Promise<void> | null = null
+
+function ensureAdsenseScript(publisherId: string): Promise<void> {
+  if (typeof document === 'undefined') return Promise.resolve()
+  const existing = document.querySelector<HTMLScriptElement>(
+    'script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]',
+  )
+  if (existing) return Promise.resolve()
+  if (adsenseScriptPromise) return adsenseScriptPromise
+
+  adsenseScriptPromise = new Promise<void>((resolve) => {
+    const script = document.createElement('script')
+    script.async = true
+    script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(publisherId)}`
+    script.crossOrigin = 'anonymous'
+    script.dataset.adsenseInjected = 'true'
+    script.onload = () => resolve()
+    script.onerror = () => resolve()
+    document.head.appendChild(script)
+  })
+  return adsenseScriptPromise
+}
+
+function AdsenseUnit({
+  publisherId,
+  adUnitId,
+  className = '',
+}: {
+  publisherId: string
+  adUnitId: string
+  className?: string
+}) {
+  const insRef = useRef<HTMLModElement | null>(null)
+  const pushedRef = useRef(false)
+
+  useEffect(() => {
+    let cancelled = false
+    void ensureAdsenseScript(publisherId).then(() => {
+      if (cancelled || pushedRef.current) return
+      const el = insRef.current
+      if (!el || el.getAttribute('data-adsbygoogle-status')) return
+      pushedRef.current = true
+      try {
+        window.adsbygoogle = window.adsbygoogle || []
+        window.adsbygoogle.push({})
+      } catch {
+        // Ignore AdSense push errors when ad blockers or hidden containers prevent fill.
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [publisherId, adUnitId])
+
+  return (
+    <div className={`overflow-hidden ${className}`}>
+      <p className="text-[10px] uppercase tracking-widest text-gray-400 dark:text-white/40 mb-1.5 text-center">
+        Advertisement
+      </p>
+      <div className="rounded-lg overflow-hidden min-h-[90px]">
+        <ins
+          ref={insRef}
+          className="adsbygoogle block w-full min-h-[90px]"
+          style={{ display: 'block' }}
+          data-ad-client={publisherId}
+          data-ad-slot={adUnitId}
+          data-ad-format="auto"
+          data-full-width-responsive="true"
+        />
+      </div>
+    </div>
+  )
 }
 
 export default function AdSlot({
@@ -18,14 +92,18 @@ export default function AdSlot({
   placement: AdPlacement
   className?: string
 }) {
-  const [ad, setAd] = useState<ActiveAd | null>(null)
+  const [slot, setSlot] = useState<ActiveAdResponse | null>(null)
 
   useEffect(() => {
     let cancelled = false
     fetch(`/api/ads/active?placement=${encodeURIComponent(placement)}`)
-      .then((res) => (res.ok ? res.json() : { ad: null }))
-      .then((data: { ad: ActiveAd | null }) => {
-        if (!cancelled) setAd(data.ad)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: unknown) => {
+        if (cancelled || !data) return
+        const parsed = ActiveAdResponseSchema.safeParse(data)
+        if (parsed.success) {
+          setSlot(parsed.data)
+        }
       })
       .catch(() => {})
     return () => {
@@ -33,6 +111,20 @@ export default function AdSlot({
     }
   }, [placement])
 
+  if (!slot) return null
+
+  if (slot.mode === 'adsense') {
+    return (
+      <AdsenseUnit
+        key={`${placement}-${slot.publisherId}-${slot.adUnitId}`}
+        publisherId={slot.publisherId}
+        adUnitId={slot.adUnitId}
+        className={className}
+      />
+    )
+  }
+
+  const ad = slot.ad
   if (!ad) return null
   if (!ad.imageUrl && !ad.html) return null
 

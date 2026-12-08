@@ -352,6 +352,71 @@ export const AuthMeResponseSchema = z.object({
   user: AuthUserSchema.nullable(),
 })
 
+export const AD_PLACEMENTS = ['article-sidebar', 'home', 'in-article'] as const
+export const AdPlacementSchema = z.enum(AD_PLACEMENTS)
+export const AdSlotModeSchema = z.enum(['custom', 'adsense'])
+
+export const ADSENSE_PUBLISHER_ID_RE = /^ca-pub-\d{10,20}$/
+export const ADSENSE_UNIT_ID_RE = /^\d{6,20}$/
+
+export const AdSlotConfigSchema = z.object({
+  mode: AdSlotModeSchema,
+  adUnitId: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || ADSENSE_UNIT_ID_RE.test(v), {
+      message: 'Ad unit ID must be 6–20 digits',
+    }),
+})
+
+export const AdsConfigSchema = z.object({
+  publisherId: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || ADSENSE_PUBLISHER_ID_RE.test(v), {
+      message: 'Publisher ID must look like ca-pub-1234567890123456',
+    }),
+  slots: z.object({
+    'article-sidebar': AdSlotConfigSchema,
+    home: AdSlotConfigSchema,
+    'in-article': AdSlotConfigSchema,
+  }),
+})
+
+export const AdsConfigResponseSchema = z.object({
+  config: AdsConfigSchema,
+})
+
+export const ActiveCustomAdSchema = z.object({
+  id: z.string().min(1),
+  placement: z.string().min(1),
+  imageUrl: z.string(),
+  targetUrl: z.string(),
+  html: z.string(),
+})
+
+export const ActiveAdResponseSchema = z.discriminatedUnion('mode', [
+  z.object({
+    mode: z.literal('custom'),
+    ad: ActiveCustomAdSchema.nullable(),
+  }),
+  z.object({
+    mode: z.literal('adsense'),
+    publisherId: z.string().regex(ADSENSE_PUBLISHER_ID_RE),
+    adUnitId: z.string().regex(ADSENSE_UNIT_ID_RE),
+    ad: z.null(),
+  }),
+])
+
+export const DEFAULT_ADS_CONFIG: z.infer<typeof AdsConfigSchema> = {
+  publisherId: '',
+  slots: {
+    'article-sidebar': { mode: 'custom', adUnitId: '' },
+    home: { mode: 'custom', adUnitId: '' },
+    'in-article': { mode: 'custom', adUnitId: '' },
+  },
+}
+
 export type CategoryContract = z.infer<typeof CategorySchema>
 export type ContentTypeContract = z.infer<typeof ContentTypeSchema>
 export type ArticleStatusContract = z.infer<typeof ArticleStatusSchema>
@@ -380,6 +445,9 @@ export type SiteSettingsContract = z.infer<typeof SiteSettingsSchema>
 export type SiteSettingsResponse = z.infer<typeof SiteSettingsResponseSchema>
 export type AuthUserContract = z.infer<typeof AuthUserSchema>
 export type AuthMeResponse = z.infer<typeof AuthMeResponseSchema>
+export type AdsConfigContract = z.infer<typeof AdsConfigSchema>
+export type AdsConfigResponse = z.infer<typeof AdsConfigResponseSchema>
+export type ActiveAdResponseContract = z.infer<typeof ActiveAdResponseSchema>
 
 /**
  * Parse an API payload against a Zod contract schema, surfacing a labeled error message on mismatch.

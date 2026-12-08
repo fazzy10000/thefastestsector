@@ -22,6 +22,7 @@ import { getF1Standings } from './standings/f1'
 import { handleWordpressImage } from './wordpressImage'
 import { ARTICLE_BY_SLUG, ARTICLE_REDIRECT_BY_SLUG } from './articleSql'
 import { purgePublicTags, readPublicCache, storePublicCache } from './publicCache'
+import { buildAdsTxt, getAdsensePublisherId, injectAdsenseHead } from './adsense'
 
 function redirect(to: string): Response {
   return new Response(null, {
@@ -88,7 +89,14 @@ async function serveShell(
   if (doc.httpStatus) status = doc.httpStatus
   if (status === 404) headers.set('X-Robots-Tag', 'noindex')
   if (robots || doc.robots) headers.set('X-Robots-Tag', robots || doc.robots || 'noindex')
-  const rendered = applyPrerender(await indexResponse.text(), doc)
+  let rendered = applyPrerender(await indexResponse.text(), doc)
+  const isAdminPath = url.pathname === '/admin' || url.pathname.startsWith('/admin/')
+  if (!isAdminPath) {
+    const publisherId = await getAdsensePublisherId(env).catch(() => '')
+    if (publisherId) {
+      rendered = injectAdsenseHead(rendered, publisherId)
+    }
+  }
   if (request.method === 'HEAD') {
     return new Response(null, { status, headers })
   }
@@ -261,6 +269,33 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
       })
       if (request.method === 'HEAD') return new Response(null, { status: 200, headers: response.headers })
       return storePublicCache(request, url, response, env)
+    }
+
+    if (url.pathname === '/ads.txt' || url.pathname === '/ads.txt/') {
+      if (canonicalOrigin) {
+        return redirect(absolute(origin, '/ads.txt', ''))
+      }
+      const publisherId = await getAdsensePublisherId(env)
+      const body = buildAdsTxt(publisherId)
+      if (!body) {
+        const headers = {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-cache',
+          'X-Robots-Tag': 'noindex',
+        }
+        return new Response(request.method === 'HEAD' ? null : 'Not found\n', {
+          status: 404,
+          headers,
+        })
+      }
+      const headers = {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'public, max-age=300',
+      }
+      return new Response(request.method === 'HEAD' ? null : body, {
+        status: 200,
+        headers,
+      })
     }
 
     if (hasShareQuery(url) || isRetiredWordPress(url.pathname)) {
