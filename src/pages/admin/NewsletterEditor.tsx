@@ -80,10 +80,13 @@ export default function NewsletterEditor() {
   const [templateModalOpen, setTemplateModalOpen] = useState(false)
   const [templateName, setTemplateName] = useState('')
   const [templateDescription, setTemplateDescription] = useState('')
-  const previewFrameRef = useRef<HTMLDivElement>(null)
-  const [previewScale, setPreviewScale] = useState(1)
+  const previewPaneRef = useRef<HTMLDivElement>(null)
+  const [paneWidth, setPaneWidth] = useState(0)
 
   const emailWidth = previewWidth === 'mobile' ? 375 : 600
+  const frameWidth = paneWidth > 0 ? Math.min(emailWidth, paneWidth) : emailWidth
+  const previewScale = frameWidth / emailWidth
+  const frameHeight = Math.round(640 * previewScale)
 
   const editor = useEditor(
     {
@@ -308,17 +311,19 @@ export default function NewsletterEditor() {
   })
 
   useEffect(() => {
-    const el = previewFrameRef.current
+    const el = previewPaneRef.current
     if (!el) return
     const update = () => {
-      const available = el.clientWidth
-      setPreviewScale(available > 0 ? Math.min(1, available / emailWidth) : 1)
+      const styles = getComputedStyle(el)
+      const pad =
+        (Number.parseFloat(styles.paddingLeft) || 0) + (Number.parseFloat(styles.paddingRight) || 0)
+      setPaneWidth(Math.max(0, el.clientWidth - pad))
     }
     update()
     const ro = new ResizeObserver(update)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [emailWidth])
+  }, [])
 
   if (loadingDoc) {
     return <p className="text-gray-500 text-sm">Loading…</p>
@@ -393,7 +398,7 @@ export default function NewsletterEditor() {
       {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
       {notice && <p className="mb-4 text-sm text-green-700">{notice}</p>}
 
-      <div className="grid xl:grid-cols-[minmax(0,1fr)_420px] gap-6 items-start">
+      <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(360px,560px)] gap-6 items-start">
         <div className="space-y-4">
           <div>
             <div className="flex items-center justify-between gap-2 mb-2">
@@ -604,10 +609,10 @@ export default function NewsletterEditor() {
               </div>
             </div>
 
-            <div className="p-3 space-y-3" style={{ backgroundColor: '#e5e7eb' }}>
+            <div ref={previewPaneRef} className="p-3 space-y-3" style={{ backgroundColor: '#e5e7eb' }}>
               <div
-                className="rounded-lg px-3 py-2.5 shadow-sm"
-                style={{ backgroundColor: '#ffffff' }}
+                className="rounded-lg px-3 py-2.5 shadow-sm mx-auto"
+                style={{ backgroundColor: '#ffffff', width: frameWidth, maxWidth: '100%' }}
               >
                 <p
                   className="text-[10px] font-bold uppercase tracking-wider mb-1"
@@ -627,13 +632,16 @@ export default function NewsletterEditor() {
               </div>
 
               <div
-                ref={previewFrameRef}
-                className="rounded-lg overflow-hidden shadow-sm mx-auto"
+                className={`mx-auto overflow-hidden shadow-md ${
+                  previewWidth === 'mobile' ? 'rounded-[1.35rem] ring-1 ring-black/15' : 'rounded-lg'
+                }`}
                 style={{
                   backgroundColor: '#f4f4f4',
-                  width: '100%',
-                  height: Math.round(640 * previewScale),
+                  width: frameWidth,
+                  height: frameHeight,
                 }}
+                data-preview-mode={previewWidth}
+                data-preview-width={emailWidth}
               >
                 <iframe
                   title="Newsletter email preview"
