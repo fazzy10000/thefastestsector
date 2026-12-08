@@ -34,7 +34,13 @@ import { useImageUpload } from '../../hooks/useImageUpload'
 import { useMediaLibrary } from '../../hooks/useMediaLibrary'
 import MediaPicker from '../../components/admin/MediaPicker'
 import { getNewsletterSendStatus, sendNewsletterEmails } from '../../lib/sendNewsletter'
-import { NEWSLETTER_TEMPLATES, compileNewsletterEmail } from '../../lib/newsletterHtml'
+import {
+  GMAIL_CLIP_LIMIT_BYTES,
+  NEWSLETTER_TEMPLATES,
+  compileNewsletterEmail,
+  countEmbeddedBase64Images,
+  utf8ByteLength,
+} from '../../lib/newsletterHtml'
 import { articlePath } from '../../lib/articlePath'
 import type { Article, Newsletter } from '../../lib/types'
 
@@ -107,8 +113,10 @@ export default function NewsletterEditor() {
   const [articleQuery, setArticleQuery] = useState('')
   const [pickerArticles, setPickerArticles] = useState<Article[]>([])
   const [loadingArticles, setLoadingArticles] = useState(false)
+  const [fixingImages, setFixingImages] = useState(false)
   const { fetchArticles } = useArticles()
   const previewPaneRef = useRef<HTMLDivElement>(null)
+  const insertImageRef = useRef<(file: File) => Promise<void>>(async () => {})
   const [paneWidth, setPaneWidth] = useState(0)
 
   const emailWidth = previewWidth === 'mobile' ? 375 : 600
@@ -120,7 +128,31 @@ export default function NewsletterEditor() {
     {
       extensions: NEWSLETTER_EDITOR_EXTENSIONS,
       content: '<p></p>',
-      editorProps: NEWSLETTER_EDITOR_PROPS,
+      editorProps: {
+        ...NEWSLETTER_EDITOR_PROPS,
+        handlePaste: (_view, event) => {
+          const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
+            f.type.startsWith('image/'),
+          )
+          if (files.length === 0) return false
+          event.preventDefault()
+          files.forEach((file) => {
+            void insertImageRef.current(file)
+          })
+          return true
+        },
+        handleDrop: (_view, event) => {
+          const files = Array.from(event.dataTransfer?.files ?? []).filter((f) =>
+            f.type.startsWith('image/'),
+          )
+          if (files.length === 0) return false
+          event.preventDefault()
+          files.forEach((file) => {
+            void insertImageRef.current(file)
+          })
+          return true
+        },
+      },
       onUpdate: ({ editor: ed }) => {
         const html = ed.getHTML()
         startTransition(() => setContent(html))
@@ -276,6 +308,54 @@ export default function NewsletterEditor() {
     [editor, uploadImage, createAsset, uid],
   )
 
+  useEffect(() => {
+    insertImageRef.current = insertImageFromFile
+  }, [insertImageFromFile])
+
+  const fixEmbeddedImages = async () => {
+    if (!editor) return
+    const current = editor.getHTML()
+    const matches = [...current.matchAll(/<img\b[^>]*\bsrc=(["'])(data:image\/([^;]+);base64,([^"']+))\1/gi)]
+    if (matches.length === 0) return
+
+    setFixingImages(true)
+    setError('')
+    try {
+      let updated = current
+      let converted = 0
+      for (let i = 0; i < matches.length; i++) {
+        const fullDataUri = matches[i][2]
+        const rawExt = (matches[i][3] || 'png').toLowerCase().replace(/[^a-z0-9]/g, '')
+        const ext = rawExt === 'jpeg' ? 'jpg' : rawExt || 'png'
+        const base64 = matches[i][4]
+        const bin = atob(base64)
+        const bytes = new Uint8Array(bin.length)
+        for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j)
+        const mime = `image/${rawExt || 'png'}`
+        const file = new File([bytes], `newsletter-image-${Date.now()}-${i + 1}.${ext}`, { type: mime })
+        const url = await uploadImage(file)
+        void createAsset({
+          url,
+          name: file.name.replace(/\.[^.]+$/, ''),
+          alt: 'Newsletter image',
+          tags: ['newsletter'],
+          createdBy: uid || '',
+        })
+        updated = updated.split(fullDataUri).join(url)
+        converted++
+      }
+      editor.commands.setContent(updated)
+      setContent(updated)
+      setNotice(
+        `Uploaded ${converted} embedded image${converted === 1 ? '' : 's'} to the media library. Save the draft to keep the fix.`,
+      )
+    } catch {
+      setError('Could not convert one of the embedded images. Try deleting and re-uploading it.')
+    } finally {
+      setFixingImages(false)
+    }
+  }
+
   const addImageUrl = () => {
     const url = window.prompt('Image URL')
     if (!url) return
@@ -383,7 +463,10 @@ export default function NewsletterEditor() {
     setArticleModalOpen(false)
   }
 
-  const previewHtml = compileNewsletterEmail(editor?.getHTML() || content, {
+  const rawDraftHtml = editor?.getHTML() || content
+  const embeddedBase64Count = countEmbeddedBase64Images(rawDraftHtml)
+
+  const previewHtml = compileNewsletterEmail(rawDraftHtml, {
     subject: subject.trim() || 'Sector Sweep — The Fastest Sector',
     previewText,
     forPreview: true,
@@ -392,6 +475,11 @@ export default function NewsletterEditor() {
         ? `${window.location.origin}/sector-sweep-email-banner.png`
         : '/sector-sweep-email-banner.png',
   }).html
+
+  const emailSizeBytes = utf8ByteLength(previewHtml)
+  const emailSizeKb = (emailSizeBytes / 1024).toFixed(1)
+  const nearClipLimit = emailSizeBytes >= 80 * 1024
+  const overClipLimit = emailSizeBytes >= GMAIL_CLIP_LIMIT_BYTES - 2048
 
   useEffect(() => {
     const el = previewPaneRef.current
@@ -480,6 +568,26 @@ export default function NewsletterEditor() {
 
       {error && <p className="mb-4 text-sm text-red-600">{error}</p>}
       {notice && <p className="mb-4 text-sm text-green-700">{notice}</p>}
+
+      {embeddedBase64Count > 0 && (
+        <div className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="text-sm text-amber-900">
+            <strong>
+              {embeddedBase64Count} embedded base64 image{embeddedBase64Count === 1 ? '' : 's'} detected.
+            </strong>{' '}
+            Gmail blocks embedded images and clips emails over 102 KB. Convert them to hosted media URLs before sending.
+          </div>
+          <button
+            type="button"
+            onClick={() => void fixEmbeddedImages()}
+            disabled={fixingImages}
+            className="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-600 text-white text-xs font-semibold hover:bg-amber-700 disabled:opacity-60"
+          >
+            {fixingImages && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Upload to media library &amp; fix
+          </button>
+        </div>
+      )}
 
       <div className="grid xl:grid-cols-[minmax(0,1fr)_minmax(360px,560px)] gap-6 items-start">
         <div className="space-y-4">
@@ -773,9 +881,12 @@ export default function NewsletterEditor() {
                   }}
                 />
               </div>
-              <p className="text-[11px] text-center" style={{ color: '#6b7280' }}>
+              <p className="text-[11px] text-center" style={{ color: overClipLimit ? '#dc2626' : nearClipLimit ? '#b45309' : '#6b7280' }}>
                 {previewWidth === 'mobile' ? 'Mobile · 375px' : 'Desktop · 600px'}
                 {previewScale < 0.99 ? ' · scaled to fit' : ''}
+                {' · '}
+                {emailSizeKb} KB / 102 KB
+                {overClipLimit ? ' (will clip in Gmail)' : nearClipLimit ? ' (approaching Gmail clip limit)' : ''}
               </p>
             </div>
           </div>

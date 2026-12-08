@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { compileNewsletterEmail, htmlToPlainText, wrapNewsletterHtml } from '../../lib/newsletterHtml'
+import {
+  GMAIL_CLIP_LIMIT_BYTES,
+  compileNewsletterEmail,
+  countEmbeddedBase64Images,
+  htmlToPlainText,
+  utf8ByteLength,
+  wrapNewsletterHtml,
+} from '../../lib/newsletterHtml'
+import { sendViaResend } from '../../lib/resendSend'
 
 describe('compileNewsletterEmail', () => {
   it('emits a full email HTML document with viewport meta and Outlook MSO wrapper for real sends', () => {
@@ -112,5 +120,31 @@ describe('compileNewsletterEmail', () => {
   it('renders a placeholder message when the draft body is empty', () => {
     const { html } = compileNewsletterEmail('<p></p>')
     expect(html).toContain('Start writing in the editor')
+  })
+
+  it('detects embedded base64 images and keeps normal newsletters well under Gmail 102 KB clip limit', () => {
+    const normal = compileNewsletterEmail('<h2>Issue 01</h2><p>Quick update from the paddock.</p>')
+    expect(countEmbeddedBase64Images(normal.html)).toBe(0)
+    expect(utf8ByteLength(normal.html)).toBeLessThan(GMAIL_CLIP_LIMIT_BYTES)
+
+    const withBase64 = '<p>Hi</p><img src="data:image/png;base64,iVBORw0KGgo=" alt="pasted" />'
+    expect(countEmbeddedBase64Images(withBase64)).toBe(1)
+  })
+
+  it('blocks sending via Resend when embedded base64 images are present', async () => {
+    const result = await sendViaResend({
+      apiKey: 're_test_123',
+      from: 'noreply@thefastestsector.com',
+      subject: 'Issue 01',
+      html: '<p>Test</p><img src="data:image/png;base64,iVBORw0KGgo=" />',
+      emails: ['reader@example.com'],
+      secret: 'test-secret',
+    })
+
+    expect('error' in result).toBe(true)
+    if ('error' in result) {
+      expect(result.status).toBe(400)
+      expect(result.error).toContain('base64')
+    }
   })
 })

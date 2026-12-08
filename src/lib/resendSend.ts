@@ -1,4 +1,4 @@
-import { compileNewsletterEmail } from './newsletterHtml'
+import { compileNewsletterEmail, countEmbeddedBase64Images } from './newsletterHtml'
 import {
   SITE_ORIGIN,
   buildUnsubscribeUrl,
@@ -119,6 +119,13 @@ export async function sendViaResend(input: {
 
   if (!subject || !html) {
     return { error: 'Subject and body are required', status: 400 }
+  }
+  if (countEmbeddedBase64Images(html) > 0) {
+    return {
+      error:
+        'This newsletter contains embedded base64 images that Gmail blocks and clips. Click “Upload to media library & fix” in the editor before sending.',
+      status: 400,
+    }
   }
   if (!input.secret) {
     return { error: 'SESSION_SECRET is required to generate unsubscribe links', status: 503 }

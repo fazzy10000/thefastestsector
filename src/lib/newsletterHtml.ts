@@ -4,7 +4,20 @@ const EMAIL_CONTENT_WIDTH = 544
 const FONT_STACK =
   "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
 
-const PREHEADER_PADDING = '&#847;&zwnj;&nbsp;'.repeat(80)
+const PREHEADER_PADDING = '&#847;&zwnj;&nbsp;'.repeat(50)
+
+/** Gmail clips HTML emails larger than 102 KB (104,448 bytes). */
+export const GMAIL_CLIP_LIMIT_BYTES = 102 * 1024
+
+/** Count `<img>` tags using inline `data:image/...` base64 payloads (blocked & clipped by Gmail). */
+export function countEmbeddedBase64Images(html: string): number {
+  const matches = html.match(/<img\b[^>]*\bsrc=(["'])data:image\/[^"']+\1/gi)
+  return matches ? matches.length : 0
+}
+
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length
+}
 
 export type CompileNewsletterOptions = {
   subject?: string
