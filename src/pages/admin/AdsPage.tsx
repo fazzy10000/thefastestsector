@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 import { format } from 'date-fns'
 import { api } from '../../lib/api'
+import { AD_PLACEMENTS, DEFAULT_ADS_CONFIG } from '../../lib/contracts'
 import { normalizeExternalUrl } from '../../lib/normalizeExternalUrl'
+import type { AdPlacement, AdSlotMode, AdsConfig } from '../../lib/types'
 import MediaPicker from '../../components/admin/MediaPicker'
 import {
+  CheckCircle2,
   Eye,
+  Globe,
   Megaphone,
   PlusCircle,
   Pencil,
@@ -91,6 +95,12 @@ export default function AdsPage() {
   const [formError, setFormError] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
 
+  const [adsConfig, setAdsConfig] = useState<AdsConfig>(() => structuredClone(DEFAULT_ADS_CONFIG))
+  const [configLoading, setConfigLoading] = useState(true)
+  const [configSaving, setConfigSaving] = useState(false)
+  const [configError, setConfigError] = useState('')
+  const [configSaved, setConfigSaved] = useState(false)
+
   const loadAds = useCallback(async () => {
     try {
       const d = await api<{ ads: Ad[] }>('/api/ads')
@@ -102,9 +112,54 @@ export default function AdsPage() {
     }
   }, [])
 
+  const loadConfig = useCallback(async () => {
+    try {
+      const d = await api<{ config: AdsConfig }>('/api/ads/config')
+      setAdsConfig(d.config)
+    } catch {
+      // ignore
+    } finally {
+      setConfigLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     void loadAds()
-  }, [loadAds])
+    void loadConfig()
+  }, [loadAds, loadConfig])
+
+  const updateSlotConfig = (
+    placement: AdPlacement,
+    patch: Partial<{ mode: AdSlotMode; adUnitId: string }>,
+  ) => {
+    setConfigSaved(false)
+    setConfigError('')
+    setAdsConfig((prev) => ({
+      ...prev,
+      slots: {
+        ...prev.slots,
+        [placement]: { ...prev.slots[placement], ...patch },
+      },
+    }))
+  }
+
+  const saveConfig = async () => {
+    setConfigSaving(true)
+    setConfigError('')
+    setConfigSaved(false)
+    try {
+      const res = await api<{ ok: boolean; config: AdsConfig }>('/api/ads/config', {
+        method: 'PUT',
+        body: JSON.stringify(adsConfig),
+      })
+      if (res.config) setAdsConfig(res.config)
+      setConfigSaved(true)
+    } catch (e) {
+      setConfigError(e instanceof Error ? e.message : 'Failed to save AdSense settings')
+    } finally {
+      setConfigSaving(false)
+    }
+  }
 
   const openNew = () => {
     setForm(EMPTY_AD_FORM)
@@ -210,6 +265,127 @@ export default function AdsPage() {
         <p className="text-xs text-gray-400 -mt-2">
           Click rate is the share of times an ad was clicked after being shown (also called CTR).
         </p>
+
+        <div className="bg-white rounded-xl shadow-sm p-5 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-gray-900 flex items-center gap-2">
+                <Globe className="w-4 h-4 text-primary" />
+                Google AdSense &amp; Slot Mode
+              </h2>
+              <p className="text-xs text-gray-500 mt-1">
+                Choose whether each placement shows your custom ads or Google AdSense. Saving a valid
+                Publisher ID automatically adds the AdSense verification snippet, meta tag, and{' '}
+                <code className="text-gray-700">/ads.txt</code> to public pages.
+              </p>
+            </div>
+          </div>
+
+          {configLoading ? (
+            <div className="text-sm text-gray-400">Loading AdSense settings...</div>
+          ) : (
+            <div className="space-y-4">
+              <div className="max-w-md">
+                <label
+                  htmlFor="adsense-publisher-id"
+                  className="block text-xs font-semibold text-gray-500 mb-1"
+                >
+                  Google AdSense Publisher ID
+                </label>
+                <input
+                  id="adsense-publisher-id"
+                  value={adsConfig.publisherId}
+                  onChange={(e) => {
+                    setConfigSaved(false)
+                    setConfigError('')
+                    setAdsConfig((prev) => ({ ...prev, publisherId: e.target.value }))
+                  }}
+                  placeholder="ca-pub-1234567890123456"
+                  className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+                {adsConfig.publisherId.trim() && (
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    Publishes <span className="font-mono">/ads.txt</span> and verification tags in{' '}
+                    <span className="font-mono">&lt;head&gt;</span> once saved.
+                  </p>
+                )}
+              </div>
+
+              <div className="border-t border-gray-100 pt-4 space-y-3">
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Ad slots
+                </p>
+                <div className="divide-y divide-gray-100 border border-gray-100 rounded-lg">
+                  {AD_PLACEMENTS.map((placement) => {
+                    const slot = adsConfig.slots[placement]
+                    return (
+                      <div
+                        key={placement}
+                        className="p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 justify-between"
+                      >
+                        <div className="min-w-[160px]">
+                          <p className="text-sm font-medium text-gray-900">
+                            {PLACEMENT_LABELS[placement] || placement}
+                          </p>
+                          <p className="text-xs text-gray-400">
+                            {slot.mode === 'adsense'
+                              ? 'Filled by Google AdSense'
+                              : 'Uses active custom ads below'}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 sm:justify-end">
+                          <select
+                            aria-label={`${PLACEMENT_LABELS[placement]} mode`}
+                            value={slot.mode}
+                            onChange={(e) =>
+                              updateSlotConfig(placement, { mode: e.target.value as AdSlotMode })
+                            }
+                            className="px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          >
+                            <option value="custom">Custom ad</option>
+                            <option value="adsense">Google AdSense</option>
+                          </select>
+
+                          {slot.mode === 'adsense' && (
+                            <input
+                              aria-label={`${PLACEMENT_LABELS[placement]} AdSense unit ID`}
+                              value={slot.adUnitId}
+                              onChange={(e) =>
+                                updateSlotConfig(placement, { adUnitId: e.target.value })
+                              }
+                              placeholder="Ad unit ID (e.g. 1234567890)"
+                              className="w-full sm:w-56 px-3 py-2 border border-gray-200 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-primary/30"
+                            />
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              {configError && <p className="text-sm text-red-600">{configError}</p>}
+
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={saveConfig}
+                  disabled={configSaving}
+                  className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary-dark transition-colors text-sm font-medium disabled:opacity-50"
+                >
+                  {configSaving ? 'Saving...' : 'Save AdSense Settings'}
+                </button>
+                {configSaved && (
+                  <span className="inline-flex items-center gap-1.5 text-sm text-green-700 font-medium">
+                    <CheckCircle2 className="w-4 h-4" />
+                    Saved
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="flex justify-end">
           <button
