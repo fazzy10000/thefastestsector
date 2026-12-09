@@ -20,6 +20,7 @@ import { schedulePath } from '../lib/scheduleLinks'
 import { formatDistanceToNow } from 'date-fns'
 import StoryImage from '../components/StoryImage'
 import { articlePath, isArticleCategory } from '../lib/articlePath'
+import { newsHubCopy } from '../lib/newsHubCopy'
 import { usePageviewGate } from '../lib/track'
 
 const PAGE_SIZE = 12
@@ -54,11 +55,7 @@ const CATEGORY_STANDINGS: Record<string, StandingsSeriesId> = {
   'f1-academy': 'f1-academy',
 }
 
-const FEATURES_HUB_TAGLINE =
-  'Features, interviews and longer reads from Formula 1, IndyCar, Formula E, feeder series and more.'
-
 const CATEGORY_TAGLINES: Record<string, string> = {
-  news: 'The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.',
   'formula-1': 'The latest news, results, features in the world of Formula 1.',
   'formula-e': 'Your one-stop shop for the latest Formula E news, results and features.',
   'indycar': 'The latest IndyCar news, results, features and exclusive interviews.',
@@ -152,11 +149,9 @@ export default function CategoryPage() {
     void fetchArticles(opts)
   }, [fetchArticles, cat, isNewsHub, contentTypeForTab, page])
 
-  const isFeaturesHub = isNewsHub && activeTab === 'features'
-  const label = isFeaturesHub ? 'Features' : isNewsHub ? 'News' : (CATEGORY_LABELS[cat] ?? 'Other')
-  const tagline = isFeaturesHub
-    ? FEATURES_HUB_TAGLINE
-    : (CATEGORY_TAGLINES[isNewsHub ? 'news' : cat] ?? '')
+  const hubCopy = isNewsHub ? newsHubCopy(activeTab) : null
+  const label = hubCopy ? hubCopy.title : (CATEGORY_LABELS[cat] ?? 'Other')
+  const tagline = hubCopy ? hubCopy.description : (CATEGORY_TAGLINES[cat] ?? '')
   const categorySeries = useMemo(
     () => (isNewsHub ? [] : (CATEGORY_SERIES[cat] ?? [])),
     [isNewsHub, cat],

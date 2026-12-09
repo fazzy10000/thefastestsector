@@ -76,12 +76,25 @@ describe('CategoryPage', () => {
     ).toBeInTheDocument()
   })
 
+  it('uses a results heading and intro on the results tab', async () => {
+    renderCategoryPage('news', '?tab=results')
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('RESULTS')
+    expect(
+      screen.getByText(
+        'The latest race results from Formula 1, IndyCar, Formula E, feeder series and more.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText('The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.'),
+    ).not.toBeInTheDocument()
+  })
+
   it('uses a features heading and intro on the features tab', async () => {
     renderCategoryPage('news', '?tab=features')
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('FEATURES')
     expect(
       screen.getByText(
-        'Features, interviews and longer reads from Formula 1, IndyCar, Formula E, feeder series and more.',
+        'In-depth features and analysis from Formula 1, IndyCar, Formula E, feeder series and more.',
       ),
     ).toBeInTheDocument()
     expect(
