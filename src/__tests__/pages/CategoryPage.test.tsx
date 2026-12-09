@@ -72,7 +72,7 @@ describe('CategoryPage', () => {
     renderCategoryPage('news')
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('NEWS')
     expect(
-      screen.getByText('The latest motorsport news from Formula 1, Formula E, IndyCar, F1 Academy, feeder series and more.'),
+      screen.getByText('The latest motorsport news from Formula 1, Feeder Series, F1 Academy, IndyCar, Formula E and more.'),
     ).toBeInTheDocument()
   })
 
@@ -81,11 +81,11 @@ describe('CategoryPage', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('RESULTS')
     expect(
       screen.getByText(
-        'The latest race results from Formula 1, Formula E, IndyCar, F1 Academy, feeder series and more.',
+        'The latest race results from Formula 1, Feeder Series, F1 Academy, IndyCar, Formula E and more.',
       ),
     ).toBeInTheDocument()
     expect(
-      screen.queryByText('The latest motorsport news from Formula 1, Formula E, IndyCar, F1 Academy, feeder series and more.'),
+      screen.queryByText('The latest motorsport news from Formula 1, Feeder Series, F1 Academy, IndyCar, Formula E and more.'),
     ).not.toBeInTheDocument()
   })
 
@@ -94,11 +94,11 @@ describe('CategoryPage', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('FEATURES')
     expect(
       screen.getByText(
-        'In-depth features and analysis from Formula 1, Formula E, IndyCar, F1 Academy, feeder series and more.',
+        'In-depth features and analysis from Formula 1, Feeder Series, F1 Academy, IndyCar, Formula E and more.',
       ),
     ).toBeInTheDocument()
     expect(
-      screen.queryByText('The latest motorsport news from Formula 1, Formula E, IndyCar, F1 Academy, feeder series and more.'),
+      screen.queryByText('The latest motorsport news from Formula 1, Feeder Series, F1 Academy, IndyCar, Formula E and more.'),
     ).not.toBeInTheDocument()
   })
 
