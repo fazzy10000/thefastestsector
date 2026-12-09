@@ -21,6 +21,7 @@ import { STANDINGS_SERIES, getSeriesStandings } from './standings'
 import { getF1Standings } from './standings/f1'
 import { handleWordpressImage } from './wordpressImage'
 import { ARTICLE_BY_SLUG, ARTICLE_REDIRECT_BY_SLUG } from './articleSql'
+import { newsletterIssueId, renderNewsletterIssue } from './newsletterView'
 import { purgePublicTags, readPublicCache, storePublicCache } from './publicCache'
 
 function redirect(to: string): Response {
@@ -293,6 +294,12 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
     const path = normalizePath(url.pathname)
     if (path !== url.pathname) {
       return redirect(absolute(origin, path, url.search))
+    }
+
+    const issueId = newsletterIssueId(path)
+    if (issueId) {
+      if (canonicalOrigin) return redirect(absolute(origin, path, url.search))
+      return renderNewsletterIssue(env, issueId, request.method, origin)
     }
 
     const shell = shellDecision(path)

@@ -130,6 +130,16 @@ export default function NewsletterList() {
                   </td>
                   <td className="px-5 py-3">
                     <div className="flex items-center justify-end gap-2">
+                      {item.status === 'sent' && (
+                        <a
+                          href={`/sector-sweep/issues/${encodeURIComponent(item.id)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-medium text-primary hover:underline"
+                        >
+                          View in browser
+                        </a>
+                      )}
                       <Link
                         to={`/admin/newsletter/edit/${item.id}`}
                         className="p-1.5 text-gray-500 hover:text-primary"

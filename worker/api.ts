@@ -5,6 +5,7 @@ import {
   createSessionToken,
   getSessionUser,
   hashPassword,
+  isStagingEnv,
   requireUser,
   sessionCookie,
   verifyPassword,
@@ -12,6 +13,8 @@ import {
 import { id, json, parseJson, parseJsonArray, parseJsonValue } from './http'
 import { sendViaResend, sendTransactionalEmail } from '../src/lib/resendSend'
 import { verifyUnsubscribeToken } from '../src/lib/unsubscribeToken'
+import { CANONICAL_ORIGIN } from './routing'
+import { newsletterIssueUrl } from './newsletterView'
 import { DEFAULT_SEO_SETTINGS, DEFAULT_SETTINGS } from '../src/lib/types'
 import { mergeSettings } from '../src/lib/mergeSettings'
 import { normalizeCategory } from '../src/lib/normalizeCategory'
@@ -1032,18 +1035,74 @@ export async function handleApi(
         html?: string
         previewText?: string
         emails?: unknown
+        newsletterId?: string
+        markSent?: boolean
       }>(request)
-      const result = await sendViaResend({
-        apiKey,
-        from: env.NEWSLETTER_FROM || 'The Fastest Sector <noreply@thefastestsector.com>',
-        subject: body?.subject ?? '',
-        html: body?.html ?? '',
-        previewText: body?.previewText,
-        emails: body?.emails ?? [],
-        secret: env.SESSION_SECRET,
-        siteOrigin: 'https://thefastestsector.com',
-      })
-      if ('error' in result) return json({ error: result.error }, { status: result.status })
+      const subject = (body?.subject ?? '').trim()
+      const html = (body?.html ?? '').trim()
+      const previewText = (body?.previewText ?? '').trim()
+      const newsletterId = typeof body?.newsletterId === 'string' ? body.newsletterId.trim() : ''
+      const markSent = body?.markSent === true
+      const siteOrigin = isStagingEnv(env) ? url.origin : CANONICAL_ORIGIN
+
+      let viewInBrowserUrl: string | undefined
+      let previous: { status: string; sent_at: number | null } | null = null
+      if (newsletterId) {
+        const existing = await env.DB.prepare(
+          'SELECT id, status, sent_at FROM newsletters WHERE id = ?',
+        )
+          .bind(newsletterId)
+          .first<{ id: string; status: string; sent_at: number | null }>()
+        if (!existing) return json({ error: 'Not found' }, { status: 404 })
+        viewInBrowserUrl = newsletterIssueUrl(siteOrigin, existing.id)
+        if (markSent) {
+          previous = { status: existing.status, sent_at: existing.sent_at }
+          const now = Date.now()
+          await env.DB.prepare(
+            `UPDATE newsletters SET subject=?, preview_text=?, content=?, status='sent', sent_at=?, updated_at=? WHERE id=?`,
+          )
+            .bind(subject, previewText, html, now, now, existing.id)
+            .run()
+        }
+      }
+
+      const restore = async () => {
+        if (!newsletterId || !previous) return
+        await env.DB.prepare(
+          `UPDATE newsletters SET status=?, sent_at=?, updated_at=? WHERE id=?`,
+        )
+          .bind(previous.status, previous.sent_at, Date.now(), newsletterId)
+          .run()
+      }
+
+      let result: Awaited<ReturnType<typeof sendViaResend>>
+      try {
+        result = await sendViaResend({
+          apiKey,
+          from: env.NEWSLETTER_FROM || 'The Fastest Sector <noreply@thefastestsector.com>',
+          subject,
+          html,
+          previewText,
+          emails: body?.emails ?? [],
+          secret: env.SESSION_SECRET,
+          siteOrigin,
+          viewInBrowserUrl,
+        })
+      } catch (err) {
+        await restore()
+        throw err
+      }
+      if ('error' in result) {
+        await restore()
+        return json({ error: result.error }, { status: result.status })
+      }
+      if (markSent && newsletterId) {
+        await env.DB.prepare(
+          `UPDATE newsletters SET recipient_count=?, updated_at=? WHERE id=?`,
+        )
+          .bind(result.sent, Date.now(), newsletterId)
+          .run()
+      }
       return json({ sent: result.sent })
     }
 
@@ -3483,6 +3542,7 @@ export async function handleApi(
             sent_at: number | null
           }>()
         if (!existing) return json({ error: 'Not found' }, { status: 404 })
+        const keepSent = existing.status === 'sent'
         await env.DB.prepare(
           `UPDATE newsletters SET subject=?, preview_text=?, content=?, edition=?, status=?,
            recipient_count=?, sent_at=?, updated_at=? WHERE id=?`,
@@ -3492,11 +3552,17 @@ export async function handleApi(
             body?.previewText !== undefined ? String(body.previewText) : existing.preview_text,
             body?.content !== undefined ? String(body.content) : existing.content,
             'all',
-            body?.status !== undefined ? String(body.status) : existing.status,
-            body?.recipientCount !== undefined
-              ? Number(body.recipientCount)
-              : existing.recipient_count,
-            body?.sentAt !== undefined ? (body.sentAt as number | null) : existing.sent_at,
+            keepSent ? 'sent' : body?.status !== undefined ? String(body.status) : existing.status,
+            keepSent && body?.status === 'draft'
+              ? existing.recipient_count
+              : body?.recipientCount !== undefined
+                ? Number(body.recipientCount)
+                : existing.recipient_count,
+            keepSent
+              ? existing.sent_at
+              : body?.sentAt !== undefined
+                ? (body.sentAt as number | null)
+                : existing.sent_at,
             Date.now(),
             newsletterId,
           )
