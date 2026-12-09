@@ -118,7 +118,7 @@ export default function SectorSweep() {
             Sector Sweep — Latest Digest
           </h3>
           <p className="text-sm text-text-secondary dark:text-white/60 mb-4 max-w-xl mx-auto">
-            Catch the headline stories, race weekends and standings from across F1, IndyCar, Formula E and the feeder ladder.
+            Catch the headline stories, race weekends and standings from across F1, IndyCar, Formula E, F1 Academy and the feeder ladder.
           </p>
           <Link
             to="/category/news"

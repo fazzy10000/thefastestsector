@@ -4,17 +4,17 @@ export const NEWS_HUB_COPY: Record<NewsHubTab, { title: string; description: str
   news: {
     title: 'News',
     description:
-      'The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.',
+      'The latest motorsport news from Formula 1, IndyCar, Formula E, F1 Academy, feeder series and more.',
   },
   results: {
     title: 'Results',
     description:
-      'The latest race results from Formula 1, IndyCar, Formula E, feeder series and more.',
+      'The latest race results from Formula 1, IndyCar, Formula E, F1 Academy, feeder series and more.',
   },
   features: {
     title: 'Features',
     description:
-      'In-depth features and analysis from Formula 1, IndyCar, Formula E, feeder series and more.',
+      'In-depth features and analysis from Formula 1, IndyCar, Formula E, F1 Academy, feeder series and more.',
   },
 }
 

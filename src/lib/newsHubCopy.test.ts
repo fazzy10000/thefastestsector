@@ -6,7 +6,7 @@ describe('newsHubCopy', () => {
     const news = newsHubCopy(null)
     expect(news.title).toBe('News')
     expect(news.description).toBe(
-      'The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.',
+      'The latest motorsport news from Formula 1, IndyCar, Formula E, F1 Academy, feeder series and more.',
     )
     expect(newsHubCopy(undefined)).toEqual(news)
     expect(newsHubCopy('')).toEqual(news)
@@ -17,7 +17,7 @@ describe('newsHubCopy', () => {
     expect(newsHubCopy('results')).toEqual({
       title: 'Results',
       description:
-        'The latest race results from Formula 1, IndyCar, Formula E, feeder series and more.',
+        'The latest race results from Formula 1, IndyCar, Formula E, F1 Academy, feeder series and more.',
     })
   })
 
@@ -25,7 +25,7 @@ describe('newsHubCopy', () => {
     expect(newsHubCopy('features')).toEqual({
       title: 'Features',
       description:
-        'In-depth features and analysis from Formula 1, IndyCar, Formula E, feeder series and more.',
+        'In-depth features and analysis from Formula 1, IndyCar, Formula E, F1 Academy, feeder series and more.',
     })
   })
 })
