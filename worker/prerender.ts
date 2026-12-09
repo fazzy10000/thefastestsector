@@ -16,8 +16,8 @@ const NAV: { href: string; label: string }[] = [
   { href: '/formula-1', label: 'Formula 1' },
   { href: '/feeder-series', label: 'Feeder Series' },
   { href: '/f1-academy', label: 'F1 Academy' },
-  { href: '/indycar', label: 'IndyCar' },
   { href: '/formula-e', label: 'Formula E' },
+  { href: '/indycar', label: 'IndyCar' },
   { href: '/schedule', label: 'Schedule' },
   { href: '/standings', label: 'Standings' },
   { href: '/interactive', label: 'Interactive' },
@@ -64,7 +64,7 @@ const STATIC_PAGES: Record<string, { title: string; description: string }> = {
   },
   '/schedule': {
     title: 'Race schedule',
-    description: 'Upcoming Formula 1, Formula 2, Formula 3, IndyCar, Formula E and F1 Academy races.',
+    description: 'Upcoming Formula 1, Formula 2, Formula 3, Formula E, IndyCar and F1 Academy races.',
   },
   '/standings': {
     title: 'Standings',

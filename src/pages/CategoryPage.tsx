@@ -433,8 +433,8 @@ export default function CategoryPage() {
                     { label: 'Formula 1', to: '/category/formula-1' },
                     { label: 'Feeder Series', to: '/category/feeder-series' },
                     { label: 'F1 Academy', to: '/category/f1-academy' },
-                    { label: 'IndyCar', to: '/category/indycar' },
                     { label: 'Formula E', to: '/category/formula-e' },
+                    { label: 'IndyCar', to: '/category/indycar' },
                   ].map((item) => (
                     <Link
                       key={item.to}

@@ -4,7 +4,7 @@ const DESC_MIN = 120
 const DESC_MAX = 160
 const DESC_PADS = [
   ' Motorsport news from The Fastest Sector.',
-  ' Formula 1, IndyCar, Formula E, F1 Academy and feeder series coverage.',
+  ' Formula 1, Formula E, IndyCar, F1 Academy and feeder series coverage.',
   ' Race reports, standings and analysis.',
 ]
 
