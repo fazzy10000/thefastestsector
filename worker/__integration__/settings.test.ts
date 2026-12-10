@@ -21,6 +21,7 @@ describe('Worker + D1 integration: site settings', () => {
     )
     expect(body.settings.brandDescriptor).toBe('')
     expect(body.settings.ourMission).toBe('')
+    expect(body.settings.contactIntro).toBe('')
     expect(body.settings.siteName).toBe('The Fastest Sector')
   })
 
@@ -46,6 +47,7 @@ describe('Worker + D1 integration: site settings', () => {
       body: JSON.stringify({
         brandDescriptor: 'Motorsport, unpacked.',
         ourMission: 'Tell the stories between the sectors.',
+        contactIntro: 'Questions and story ideas are welcome.',
       }),
     })
     expect(putRes.status).toBe(200)
@@ -56,6 +58,7 @@ describe('Worker + D1 integration: site settings', () => {
     expect(JSON.parse(stored?.data_json || '{}')).toMatchObject({
       brandDescriptor: 'Motorsport, unpacked.',
       ourMission: 'Tell the stories between the sectors.',
+      contactIntro: 'Questions and story ideas are welcome.',
     })
 
     // Staff requests skip the public edge cache, so this reads the row just saved.
@@ -70,5 +73,6 @@ describe('Worker + D1 integration: site settings', () => {
     )
     expect(body.settings.brandDescriptor).toBe('Motorsport, unpacked.')
     expect(body.settings.ourMission).toBe('Tell the stories between the sectors.')
+    expect(body.settings.contactIntro).toBe('Questions and story ideas are welcome.')
   })
 })

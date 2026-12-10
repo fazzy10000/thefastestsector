@@ -149,15 +149,18 @@ describe('shared API Zod contracts', () => {
     expect(settings.settings.siteName).toBe('The Fastest Sector')
     expect(settings.settings.brandDescriptor).toBe('')
     expect(settings.settings.ourMission).toBe('')
+    expect(settings.settings.contactIntro).toBe('')
 
     const {
       brandDescriptor: _brandDescriptor,
       ourMission: _ourMission,
+      contactIntro: _contactIntro,
       ...legacySettings
     } = DEFAULT_SETTINGS
     const legacy = parseContract(SiteSettingsResponseSchema, { settings: legacySettings })
     expect(legacy.settings.brandDescriptor).toBe('')
     expect(legacy.settings.ourMission).toBe('')
+    expect(legacy.settings.contactIntro).toBe('')
 
     expect(parseContract(AuthMeResponseSchema, { user: null }).user).toBeNull()
     expect(

@@ -327,6 +327,7 @@ export const SiteSettingsSchema = z.object({
   siteTagline: z.string(),
   brandDescriptor: z.string().default(''),
   contactEmail: z.string(),
+  contactIntro: z.string().default(''),
   legalLocation: z.string(),
   privacyPolicy: SitePageContentSchema,
   editorialPolicy: SitePageContentSchema,

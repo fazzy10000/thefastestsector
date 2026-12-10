@@ -16,9 +16,11 @@ export const DEFAULT_PAGE_CONTENT: Pick<
   | 'joinPage'
   | 'footer'
   | 'contactEmail'
+  | 'contactIntro'
   | 'legalLocation'
 > = {
   contactEmail: 'thefastestsector@gmail.com',
+  contactIntro: '',
   legalLocation: 'Dublin, Ireland',
   privacyPolicy: {
     title: 'Privacy Policy',
