@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Env } from './env'
 import worker from './index'
+import { newsletterIssueId } from './newsletterView'
 import {
   canonicalSiteOrigin,
   hasShareQuery,
@@ -204,5 +205,14 @@ describe('app shell routes', () => {
     expect(shellDecision('/formula-1/drivers')).toEqual({ type: 'shell' })
     expect(shellDecision('/formula-1/drivers/max-verstappen')).toEqual({ type: 'shell' })
     expect(shellDecision('/circuits/monaco')).toEqual({ type: 'shell' })
+  })
+
+  it('leaves a Sector Sweep issue path to the newsletter page handler', () => {
+    expect(newsletterIssueId('/sector-sweep/issues/e2e-newsletter-sent')).toBe('e2e-newsletter-sent')
+    expect(newsletterIssueId('/sector-sweep/issues/id%20with%20space')).toBe('id with space')
+    expect(newsletterIssueId('/sector-sweep/issues/a%2Fb')).toBeNull()
+    expect(newsletterIssueId('/sector-sweep/issues/')).toBeNull()
+    expect(newsletterIssueId('/sector-sweep')).toBeNull()
+    expect(shellDecision('/sector-sweep/issues/x')).toEqual({ type: 'none' })
   })
 })

@@ -52,6 +52,7 @@ export const E2E_SEED_TARGETS = {
   predictionId: 'e2e-prediction-monaco',
   predictionSlug: 'e2e-monaco-winner',
   newsletterId: 'e2e-newsletter-1',
+  sentNewsletterId: 'e2e-newsletter-sent',
   circuitSlug: 'monaco',
   driverSlug: 'max-verstappen',
   teamSlug: 'mclaren',

@@ -6,6 +6,9 @@ export async function sendNewsletterEmails(input: {
   previewText?: string
   emails: string[]
   live?: boolean
+  newsletterId?: string
+  /** Persist the issue as sent before delivery so the browser link works in the first email. */
+  markSent?: boolean
 }): Promise<{ sent: number; demo?: boolean }> {
   const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]
   if (emails.length === 0) {
@@ -19,6 +22,8 @@ export async function sendNewsletterEmails(input: {
       html: input.html,
       previewText: input.previewText || '',
       emails,
+      newsletterId: input.newsletterId,
+      markSent: input.markSent,
     }),
   })
   return { sent: data.sent ?? emails.length }
