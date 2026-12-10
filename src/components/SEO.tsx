@@ -16,7 +16,7 @@ interface SEOProps {
 }
 
 const SITE_NAME = 'The Fastest Sector'
-const DEFAULT_DESC = 'Home of quick, quirky and reliable motorsport content.'
+const DEFAULT_DESC = 'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.'
 const PRODUCTION_BASE = 'https://thefastestsector.com'
 
 function resolveBaseUrl(): string {

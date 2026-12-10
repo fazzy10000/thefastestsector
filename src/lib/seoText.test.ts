@@ -29,6 +29,18 @@ describe('metaDescription', () => {
     expect(description.length).toBeLessThanOrEqual(160)
   })
 
+  it('puts the brand line after the tagline on the homepage description', () => {
+    const description = metaDescription(
+      'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.',
+    )
+    expect(description).toBe(
+      'Home of quick, quirky and reliable motorsport content. Created by women, for everyone. Motorsport news from The Fastest Sector.',
+    )
+    expect(metaDescription()).toBe(description)
+    expect(description.length).toBeGreaterThanOrEqual(120)
+    expect(description.length).toBeLessThanOrEqual(160)
+  })
+
   it('shortens a long excerpt and lengthens a short one into the 120 to 160 range', () => {
     const long = metaDescription('word '.repeat(80))
     expect(long.length).toBeLessThanOrEqual(160)
