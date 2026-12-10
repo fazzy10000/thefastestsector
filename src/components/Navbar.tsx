@@ -78,8 +78,8 @@ const NAV_CONFIG: NavItem[] = [
     ],
   },
   seriesNav('F1 ACADEMY', '/f1-academy', '/category/f1-academy', 'f1-academy', 'f1-academy'),
-  seriesNav('INDYCAR', '/indycar', '/category/indycar', 'indycar', 'indycar'),
   seriesNav('FORMULA E', '/formula-e', '/category/formula-e', 'formula-e', 'fe'),
+  seriesNav('INDYCAR', '/indycar', '/category/indycar', 'indycar', 'indycar'),
   {
     label: 'SCHEDULE',
     href: '/schedule',
@@ -93,8 +93,8 @@ const NAV_CONFIG: NavItem[] = [
           { label: 'Formula 2', href: schedulePath('f2') },
           { label: 'Formula 3', href: schedulePath('f3') },
           { label: 'F1 Academy', href: schedulePath('f1-academy') },
-          { label: 'IndyCar', href: schedulePath('indycar') },
           { label: 'Formula E', href: schedulePath('fe') },
+          { label: 'IndyCar', href: schedulePath('indycar') },
         ],
       },
     ],
@@ -111,8 +111,8 @@ const NAV_CONFIG: NavItem[] = [
           { label: 'Formula 2', href: standingsPath('f2') },
           { label: 'Formula 3', href: standingsPath('f3') },
           { label: 'F1 Academy', href: standingsPath('f1-academy') },
-          { label: 'IndyCar', href: standingsPath('indycar') },
           { label: 'Formula E', href: standingsPath('formula-e') },
+          { label: 'IndyCar', href: standingsPath('indycar') },
         ],
       },
     ],
@@ -120,13 +120,12 @@ const NAV_CONFIG: NavItem[] = [
   {
     label: 'INTERACTIVE',
     href: '/interactive',
-    activePaths: ['/interactive', '/quizzes', '/quiz', '/games'],
+    activePaths: ['/interactive', '/quizzes', '/quiz'],
     columns: [
       {
         heading: 'Play',
         links: [
           { label: 'Quizzes', href: '/quizzes' },
-          { label: 'Games', href: '/games' },
           { label: 'Fan Polls', href: '/interactive/polls' },
           { label: 'Predictions', href: '/interactive/predictions' },
         ],

@@ -1,7 +1,7 @@
-import { GAMES } from '../src/data/gameContent'
 import { prepareContentHtml } from '../src/lib/contentHtml'
 import { interactiveSection } from '../src/lib/interactiveSections'
 import { isPillarPath, isSeriesPillar, type PillarView } from '../src/lib/pillars'
+import { newsHubCopy } from '../src/lib/newsHubCopy'
 import { documentTitle, metaDescription } from '../src/lib/seoText'
 import { wordpressDisplayUrl } from '../src/lib/wordpressImage'
 import type { Env } from './env'
@@ -15,8 +15,8 @@ const NAV: { href: string; label: string }[] = [
   { href: '/formula-1', label: 'Formula 1' },
   { href: '/feeder-series', label: 'Feeder Series' },
   { href: '/f1-academy', label: 'F1 Academy' },
-  { href: '/indycar', label: 'IndyCar' },
   { href: '/formula-e', label: 'Formula E' },
+  { href: '/indycar', label: 'IndyCar' },
   { href: '/schedule', label: 'Schedule' },
   { href: '/standings', label: 'Standings' },
   { href: '/interactive', label: 'Interactive' },
@@ -35,7 +35,6 @@ const CATEGORY_LABELS: Record<string, string> = {
 }
 
 const CATEGORY_TAGLINES: Record<string, string> = {
-  news: 'The latest motorsport news from Formula 1, IndyCar, Formula E, feeder series and more.',
   'formula-1': 'The latest news, results and features from Formula 1.',
   'formula-e': 'The latest Formula E news, results and features.',
   indycar: 'The latest IndyCar news, results, features and interviews.',
@@ -48,7 +47,7 @@ const CATEGORY_TAGLINES: Record<string, string> = {
 const STATIC_PAGES: Record<string, { title: string; description: string }> = {
   '/': {
     title: 'The Fastest Sector',
-    description: 'Home of quick, quirky and reliable motorsport content.',
+    description: 'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.',
   },
   '/about': {
     title: 'About',
@@ -64,7 +63,7 @@ const STATIC_PAGES: Record<string, { title: string; description: string }> = {
   },
   '/schedule': {
     title: 'Race schedule',
-    description: 'Upcoming Formula 1, Formula 2, Formula 3, IndyCar, Formula E and F1 Academy races.',
+    description: 'Upcoming Formula 1, Formula 2, Formula 3, Formula E, IndyCar and F1 Academy races.',
   },
   '/standings': {
     title: 'Standings',
@@ -74,13 +73,9 @@ const STATIC_PAGES: Record<string, { title: string; description: string }> = {
     title: 'Quizzes',
     description: 'Motorsport quizzes from The Fastest Sector.',
   },
-  '/games': {
-    title: 'Games',
-    description: 'Motorsport games from The Fastest Sector.',
-  },
   '/interactive': {
     title: 'Interactive',
-    description: 'Quizzes, games and the fan poll.',
+    description: 'Quizzes, polls and predictions.',
   },
   '/search': {
     title: 'Search',
@@ -368,7 +363,7 @@ export async function buildDocument(
   }
 
   if (path === '/' || path === '/category/news') {
-    const copy = path === '/' ? STATIC_PAGES['/'] : { title: 'News', description: CATEGORY_TAGLINES.news }
+    const copy = path === '/' ? STATIC_PAGES['/'] : newsHubCopy(url.searchParams.get('tab'))
     const stories = await latestArticles(env)
     return {
       documentTitle: documentTitle(copy.title),
@@ -453,21 +448,6 @@ export async function buildDocument(
     }
   }
 
-  const game = path.match(/^\/games\/([^/]+)$/)
-  if (game) {
-    const found = GAMES.find((item) => item.id === game[1])
-    if (found) {
-      return {
-        documentTitle: documentTitle(found.title),
-        heading: found.title,
-        description: metaDescription(found.description),
-        canonicalUrl,
-        markup: pageMarkup(found.title, `<p>${escapeHtml(found.description)}</p>`),
-        type: 'website',
-      }
-    }
-  }
-
   const pollPage = path.match(/^\/interactive\/(polls|predictions)\/([^/]+)$/)
   if (pollPage) {
     await ensurePollTables(env)
@@ -523,7 +503,7 @@ export async function buildDocument(
 
   const known = STATIC_PAGES[path]
   const title = known?.title || 'The Fastest Sector'
-  const blurb = known?.description || 'Home of quick, quirky and reliable motorsport content.'
+  const blurb = known?.description || 'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.'
   return {
     documentTitle: documentTitle(title),
     heading: title,

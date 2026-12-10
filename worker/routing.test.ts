@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Env } from './env'
 import worker from './index'
+import { newsletterIssueId } from './newsletterView'
 import {
   canonicalSiteOrigin,
   hasShareQuery,
@@ -188,13 +189,13 @@ describe('app shell routes', () => {
     expect(shellDecision('/category/not-a-series')).toEqual({ type: 'none' })
     expect(shellDecision('/this-page-does-not-exist')).toEqual({ type: 'none' })
     expect(shellDecision('/formula-1/a-story/extra')).toEqual({ type: 'none' })
-    expect(shellDecision('/games/grid')).toEqual({ type: 'none' })
+    expect(shellDecision('/games')).toEqual({ type: 'none' })
+    expect(shellDecision('/games/lights-out')).toEqual({ type: 'none' })
     expect(shellDecision('/interactive/nope')).toEqual({ type: 'none' })
     expect(shellDecision('/formula-1/results')).toEqual({ type: 'none' })
   })
 
-  it('serves known games, interactive sections, and series pages', () => {
-    expect(shellDecision('/games/lights-out')).toEqual({ type: 'shell' })
+  it('serves interactive sections and series pages', () => {
     expect(shellDecision('/interactive/polls')).toEqual({ type: 'shell' })
     expect(shellDecision('/interactive/polls/best-wheel-to-wheel')).toEqual({ type: 'shell' })
     expect(shellDecision('/interactive/predictions/monaco-winner')).toEqual({ type: 'shell' })
@@ -204,5 +205,14 @@ describe('app shell routes', () => {
     expect(shellDecision('/formula-1/drivers')).toEqual({ type: 'shell' })
     expect(shellDecision('/formula-1/drivers/max-verstappen')).toEqual({ type: 'shell' })
     expect(shellDecision('/circuits/monaco')).toEqual({ type: 'shell' })
+  })
+
+  it('leaves a Sector Sweep issue path to the newsletter page handler', () => {
+    expect(newsletterIssueId('/sector-sweep/issues/e2e-newsletter-sent')).toBe('e2e-newsletter-sent')
+    expect(newsletterIssueId('/sector-sweep/issues/id%20with%20space')).toBe('id with space')
+    expect(newsletterIssueId('/sector-sweep/issues/a%2Fb')).toBeNull()
+    expect(newsletterIssueId('/sector-sweep/issues/')).toBeNull()
+    expect(newsletterIssueId('/sector-sweep')).toBeNull()
+    expect(shellDecision('/sector-sweep/issues/x')).toEqual({ type: 'none' })
   })
 })

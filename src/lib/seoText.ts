@@ -4,7 +4,7 @@ const DESC_MIN = 120
 const DESC_MAX = 160
 const DESC_PADS = [
   ' Motorsport news from The Fastest Sector.',
-  ' Formula 1, IndyCar, Formula E and feeder series coverage.',
+  ' Formula 1, Formula E, IndyCar, F1 Academy and feeder series coverage.',
   ' Race reports, standings and analysis.',
 ]
 
@@ -60,7 +60,7 @@ export function documentTitle(title?: string): string {
 }
 
 export function metaDescription(text?: string, fallback?: string): string {
-  let value = decodeHtmlEntities(text || fallback || 'Home of quick, quirky and reliable motorsport content.')
+  let value = decodeHtmlEntities(text || fallback || 'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.')
     .replace(/\s+/g, ' ')
     .trim()
   if (value.length > DESC_MAX) {

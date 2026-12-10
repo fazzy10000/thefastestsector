@@ -42,6 +42,7 @@ export function mergeSettings(stored: Partial<SiteSettings> | null | undefined):
     ourStory: base.ourStory?.trim() || DEFAULT_SETTINGS.ourStory,
     ourMission: base.ourMission?.trim() || DEFAULT_SETTINGS.ourMission,
     contactEmail: base.contactEmail?.trim() || DEFAULT_PAGE_CONTENT.contactEmail,
+    contactIntro: base.contactIntro?.trim() || DEFAULT_PAGE_CONTENT.contactIntro,
     legalLocation: base.legalLocation?.trim() || DEFAULT_PAGE_CONTENT.legalLocation,
     socialLinks: {
       twitter: base.socialLinks?.twitter?.trim() || DEFAULT_SETTINGS.socialLinks.twitter,

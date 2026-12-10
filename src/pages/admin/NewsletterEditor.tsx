@@ -49,6 +49,7 @@ export default function NewsletterEditor() {
   const { uploadImage, uploading } = useImageUpload()
   const { createAsset } = useMediaLibrary({ autoFetch: false })
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const persistedId = useRef(id)
   const {
     getNewsletter,
     createNewsletter,
@@ -63,6 +64,9 @@ export default function NewsletterEditor() {
   const [subject, setSubject] = useState('')
   const [previewText, setPreviewText] = useState('')
   const [content, setContent] = useState('<p></p>')
+  const [issueStatus, setIssueStatus] = useState<Newsletter['status']>('draft')
+  const [sentAt, setSentAt] = useState<number | null>(null)
+  const [savedRecipientCount, setSavedRecipientCount] = useState(0)
   const [saving, setSaving] = useState(false)
   const [sending, setSending] = useState(false)
   const [loadingDoc, setLoadingDoc] = useState(Boolean(id))
@@ -102,6 +106,10 @@ export default function NewsletterEditor() {
   )
 
   useEffect(() => {
+    if (id) persistedId.current = id
+  }, [id])
+
+  useEffect(() => {
     getNewsletterSendStatus().then((s) => {
       setLocalDev(Boolean(s.localDev))
       setSendConfigured(s.configured)
@@ -123,6 +131,9 @@ export default function NewsletterEditor() {
         setSubject(doc.subject)
         setPreviewText(doc.previewText || '')
         setContent(doc.content || '<p></p>')
+        setIssueStatus(doc.status)
+        setSentAt(doc.sentAt)
+        setSavedRecipientCount(doc.recipientCount)
         editor?.commands.setContent(doc.content || '<p></p>')
       }
       setLoadingDoc(false)
@@ -143,14 +154,16 @@ export default function NewsletterEditor() {
       createdBy: uid || '',
       ...extra,
     }
-    if (id) {
+    const currentId = persistedId.current
+    if (currentId) {
       const { createdAt, createdBy, ...update } = payload
       void createdAt
       void createdBy
-      await updateNewsletter(id, update)
-      return id
+      await updateNewsletter(currentId, update)
+      return currentId
     }
     const newId = await createNewsletter(payload)
+    persistedId.current = newId
     navigate(`/admin/newsletter/edit/${newId}`, { replace: true })
     return newId
   }
@@ -160,8 +173,13 @@ export default function NewsletterEditor() {
     setNotice('')
     setSaving(true)
     try {
-      await persist('draft')
-      setNotice('Draft saved.')
+      if (issueStatus === 'sent') {
+        await persist('sent', { sentAt, recipientCount: savedRecipientCount })
+        setNotice('Saved.')
+      } else {
+        await persist('draft')
+        setNotice('Draft saved.')
+      }
     } catch {
       setError('Could not save draft.')
     } finally {
@@ -204,20 +222,30 @@ export default function NewsletterEditor() {
 
     setSending(true)
     try {
+      const nid =
+        issueStatus === 'sent'
+          ? await persist('sent', { sentAt, recipientCount: savedRecipientCount })
+          : await persist('draft')
       const result = await sendNewsletterEmails({
         subject: subject.trim(),
         html,
         previewText: previewText.trim(),
         emails,
         live: liveSendTest,
+        newsletterId: nid,
+        markSent: !liveSendTest,
       })
       if (liveSendTest) {
         setNotice(`Live test sent to ${emails.join(', ')}. The newsletter was not marked as sent to the full list.`)
         return
       }
+      const sentAtNow = Date.now()
+      setIssueStatus('sent')
+      setSentAt(sentAtNow)
+      setSavedRecipientCount(result.sent)
       await persist('sent', {
         recipientCount: result.sent,
-        sentAt: Date.now(),
+        sentAt: sentAtNow,
       })
       setNotice(`Sent to ${result.sent} subscriber${result.sent === 1 ? '' : 's'}.`)
     } catch (e) {
@@ -347,6 +375,16 @@ export default function NewsletterEditor() {
           <p className="text-sm text-gray-500 mt-1">
             {recipientCount} active subscriber{recipientCount === 1 ? '' : 's'}
           </p>
+          {id && issueStatus === 'sent' && (
+            <a
+              href={`/sector-sweep/issues/${encodeURIComponent(id)}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-block text-sm font-medium text-primary hover:underline mt-1"
+            >
+              View in browser
+            </a>
+          )}
         </div>
         <div className="flex gap-2">
           <button

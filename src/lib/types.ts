@@ -209,6 +209,7 @@ export interface SiteSettings {
   siteTagline: string
   brandDescriptor: string
   contactEmail: string
+  contactIntro: string
   legalLocation: string
   privacyPolicy: SitePageContent
   editorialPolicy: SitePageContent

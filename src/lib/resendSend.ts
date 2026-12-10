@@ -77,10 +77,14 @@ async function buildEmailPayload(input: {
   previewText: string
   secret: string
   siteOrigin: string
+  viewInBrowserUrl?: string
 }) {
   const token = await makeUnsubscribeToken(input.to, input.secret)
   const unsubscribeUrl = buildUnsubscribeUrl(input.siteOrigin, input.to, token)
-  const wrapped = wrapNewsletterHtml(input.html, input.previewText, { unsubscribeUrl })
+  const wrapped = wrapNewsletterHtml(input.html, input.previewText, {
+    unsubscribeUrl,
+    viewInBrowserUrl: input.viewInBrowserUrl,
+  })
   return {
     from: input.from,
     to: [input.to],
@@ -103,6 +107,8 @@ export async function sendViaResend(input: {
   /** HMAC secret for per-recipient unsubscribe tokens */
   secret: string
   siteOrigin?: string
+  /** Same public issue URL for every recipient. */
+  viewInBrowserUrl?: string
 }): Promise<{ sent: number } | { error: string; status: number }> {
   const subject = input.subject.trim()
   const html = input.html.trim()
@@ -142,6 +148,7 @@ export async function sendViaResend(input: {
       previewText,
       secret: input.secret,
       siteOrigin,
+      viewInBrowserUrl: input.viewInBrowserUrl,
     })
     const result = await postResend(input.apiKey, '/emails', payload)
     if (!result.ok) {
@@ -163,6 +170,7 @@ export async function sendViaResend(input: {
           previewText,
           secret: input.secret,
           siteOrigin,
+          viewInBrowserUrl: input.viewInBrowserUrl,
         }),
       ),
     )

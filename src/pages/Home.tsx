@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom'
 import { ChevronRight, CheckCircle } from 'lucide-react'
 import SEO from '../components/SEO'
 import RacingLoader from '../components/RacingLoader'
-import RaceCountdown from '../components/RaceCountdown'
 import AdSlot from '../components/AdSlot'
 import ArticleCard from '../components/ArticleCard'
 import { useArticles } from '../hooks/useArticles'
@@ -11,9 +10,7 @@ import { useQuizzes } from '../hooks/useQuizzes'
 import { CATEGORY_LABELS, CATEGORY_COLORS, type Article } from '../lib/types'
 import { useRaceSchedule } from '../hooks/useRaceSchedule'
 import { sortEventsChronologically } from '../data/raceSchedule2026'
-import { flagEmojiFromCountryCode } from '../lib/countryFlags'
 import { quizCoverImage } from '../lib/quizCovers'
-import { schedulePath } from '../lib/scheduleLinks'
 import LatestResults from '../components/LatestResults'
 import { formatDistanceToNow, format } from 'date-fns'
 import { articlePath } from '../lib/articlePath'
@@ -156,29 +153,8 @@ export default function Home() {
     [quizzes],
   )
 
-  // Race schedule data
+  // Race schedule data for the Coming up in motorsport column
   const { events: schedule } = useRaceSchedule()
-  const upcomingF1 = useMemo(
-    () =>
-      sortEventsChronologically(
-        schedule.filter((e) => e.series === 'f1' && e.status === 'upcoming'),
-      )[0] ?? null,
-    [schedule],
-  )
-
-  const supportSeriesLabels = useMemo(() => {
-    if (!upcomingF1) return [] as string[]
-    const start = upcomingF1.date
-    const end = upcomingF1.endDate
-    const labels = sortEventsChronologically(
-      schedule.filter((e) => {
-        if (e.series === 'f1' || e.status !== 'upcoming') return false
-        // Same race weekend: date ranges overlap
-        return e.date <= end && e.endDate >= start
-      }),
-    ).map((e) => SERIES_LABELS[e.series] ?? e.series.toUpperCase())
-    return [...new Set(labels)]
-  }, [schedule, upcomingF1])
 
   const { thisWeekend, weekendHeading } = useMemo(() => {
     const now = new Date()
@@ -215,11 +191,6 @@ export default function Home() {
     }
   }, [schedule])
 
-  const nextRaceDate = useMemo(
-    () => (upcomingF1 ? new Date(upcomingF1.date + 'T00:00:00') : null),
-    [upcomingF1],
-  )
-
   const goTo = useCallback(
     (idx: number) => setCurrentSlide(((idx % slideCount) + slideCount) % slideCount),
     [slideCount],
@@ -245,14 +216,14 @@ export default function Home() {
       <h1 className="sr-only">The Fastest Sector — Motorsport news and analysis</h1>
 
       {/* ══════════════════════════════════════════
-          SECTION 1: 3-Column Hero
+          SECTION 1: Top stories + Coming up in motorsport
       ══════════════════════════════════════════ */}
       <section className="bg-surface-dark text-white">
         <div className="max-w-7xl mx-auto flex flex-col lg:flex-row min-h-[420px]">
 
-          {/* Left: Featured Story Carousel */}
+          {/* Featured Story Carousel */}
           <div
-            className="relative lg:w-[45%] flex-none min-h-[320px] lg:min-h-[420px]"
+            className="relative lg:flex-1 min-w-0 min-h-[320px] lg:min-h-[420px]"
             onMouseEnter={() => setPaused(true)}
             onMouseLeave={() => setPaused(false)}
           >
@@ -338,62 +309,8 @@ export default function Home() {
             )}
           </div>
 
-          {/* Center: Upcoming Race Weekend */}
-          <div className="lg:w-[30%] flex-none bg-surface-darker border-l border-r border-white/5 p-5 flex flex-col">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-primary mb-3">
-              Upcoming Race Weekend
-            </p>
-
-            {upcomingF1 ? (
-              <>
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="text-2xl">{flagEmojiFromCountryCode(upcomingF1.countryCode)}</span>
-                  <div>
-                    <h3 className="font-black text-lg leading-tight">{upcomingF1.name}</h3>
-                    <p className="text-xs text-white/60">
-                      {formatDateRange(upcomingF1.date, upcomingF1.endDate)}
-                    </p>
-                  </div>
-                </div>
-
-                {nextRaceDate && <RaceCountdown targetDate={nextRaceDate} />}
-
-                <div className="mt-4 pt-4 border-t border-white/10">
-                  <p className="text-[10px] uppercase tracking-widest text-white/50 mb-2">
-                    Support Series
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {supportSeriesLabels.length > 0 ? (
-                      supportSeriesLabels.map((label) => (
-                        <span
-                          key={label}
-                          className="text-[11px] font-bold border border-white/20 px-2 py-0.5 rounded text-white/70"
-                        >
-                          {label}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-[11px] text-white/40">None scheduled</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-auto pt-5">
-                  <Link
-                    to={schedulePath('f1')}
-                    className="block w-full text-center py-2 bg-primary text-xs font-bold uppercase tracking-wider hover:bg-primary-dark transition-colors rounded"
-                  >
-                    Full Schedule
-                  </Link>
-                </div>
-              </>
-            ) : (
-              <p className="text-white/50 text-sm">Season schedule TBC</p>
-            )}
-          </div>
-
-          {/* Right: This Weekend in Motorsport */}
-          <div className="lg:flex-1 bg-gray-50 dark:bg-surface-darker border-l border-white/5 p-5 flex flex-col">
+          {/* Coming up in motorsport */}
+          <div className="lg:w-1/4 lg:flex-none bg-gray-50 dark:bg-surface-darker border-l border-white/5 p-5 flex flex-col">
             <p className="text-[10px] font-bold uppercase tracking-widest text-gray-900 dark:text-white mb-3">
               {weekendHeading}
             </p>

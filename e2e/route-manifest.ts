@@ -1,4 +1,3 @@
-import { GAMES } from '../src/data/gameContent'
 import { INTERACTIVE_SECTIONS } from '../src/lib/interactiveSections'
 import { SERIES_PILLARS } from '../src/lib/pillars'
 import type { UserRole } from '../src/lib/types'
@@ -52,6 +51,7 @@ export const E2E_SEED_TARGETS = {
   predictionId: 'e2e-prediction-monaco',
   predictionSlug: 'e2e-monaco-winner',
   newsletterId: 'e2e-newsletter-1',
+  sentNewsletterId: 'e2e-newsletter-sent',
   circuitSlug: 'monaco',
   driverSlug: 'max-verstappen',
   teamSlug: 'mclaren',
@@ -298,25 +298,6 @@ export const ROUTE_MANIFEST: readonly RouteManifestEntry[] = [
     expectedLandmarks: PUBLIC_LAYOUT_LANDMARKS,
     expectedHeading: /Who wins the Monaco GP/i,
     tags: ['@public', '@interactive'],
-  },
-  {
-    routePattern: '/games',
-    samplePath: '/games',
-    category: 'public',
-    requiresAuth: false,
-    expectedLandmarks: PUBLIC_LAYOUT_LANDMARKS,
-    expectedHeading: /^Games$/i,
-    tags: ['@public', '@interactive', '@visual'],
-  },
-  {
-    routePattern: '/games/:gameId',
-    samplePath: '/games/lights-out',
-    samplePaths: GAMES.map((game) => game.href),
-    category: 'public',
-    requiresAuth: false,
-    expectedLandmarks: PUBLIC_LAYOUT_LANDMARKS,
-    expectedHeading: /Lights Out/i,
-    tags: ['@public', '@interactive', '@visual'],
   },
   {
     routePattern: '/circuits/:slug',

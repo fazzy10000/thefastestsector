@@ -12,7 +12,6 @@ const SUBJECT_OPTIONS = [
   { value: 'press', label: 'Press & Media' },
   { value: 'feedback', label: 'Feedback' },
   { value: 'correction', label: 'Article Correction' },
-  { value: 'other', label: 'Other' },
 ]
 
 const FOUND_US_OPTIONS = [
@@ -21,7 +20,6 @@ const FOUND_US_OPTIONS = [
   { value: 'search', label: 'Search Engine' },
   { value: 'friend', label: 'Friend / Word of Mouth' },
   { value: 'reddit', label: 'Reddit / Forum' },
-  { value: 'podcast', label: 'Podcast' },
   { value: 'other', label: 'Other' },
 ]
 
@@ -90,7 +88,14 @@ export default function Contact() {
     <div className="max-w-4xl mx-auto px-4 py-12">
       <SEO title="Contact Us" description="Get in touch with The Fastest Sector team." />
       <h1 className="text-3xl font-bold text-text-primary dark:text-white mb-2">Contact</h1>
-      <div className="h-1 w-16 bg-primary mt-2 mb-8 rounded-full" />
+      <div
+        className={`h-1 w-16 bg-primary mt-2 rounded-full ${settings.contactIntro ? 'mb-4' : 'mb-8'}`}
+      />
+      {settings.contactIntro ? (
+        <p className="text-text-secondary dark:text-white/70 leading-relaxed mb-8 whitespace-pre-line">
+          {settings.contactIntro}
+        </p>
+      ) : null}
 
       <div className="bg-surface-card dark:bg-surface-dark rounded-xl p-8 shadow-sm mb-6">
         <div className="flex flex-col sm:flex-row sm:items-center gap-4 mb-6">

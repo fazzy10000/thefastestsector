@@ -288,6 +288,21 @@ export default function AdminSettings() {
                   placeholder="Dublin, Ireland"
                 />
               </div>
+              <div className="md:col-span-2">
+                <label className="block text-sm font-medium text-gray-700 mb-1.5">
+                  Contact page intro
+                </label>
+                <textarea
+                  value={form.contactIntro}
+                  onChange={(e) => setForm((p) => ({ ...p, contactIntro: e.target.value }))}
+                  rows={4}
+                  className={`${inputClass} resize-none`}
+                  placeholder="A short note under the Contact heading..."
+                />
+                <p className="text-xs text-gray-400 mt-1.5">
+                  Shown under the Contact heading on the Contact page. Leave blank to hide.
+                </p>
+              </div>
             </div>
           </div>
         )}

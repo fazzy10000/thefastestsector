@@ -1,4 +1,3 @@
-import { GAMES } from '../src/data/gameContent'
 import { interactiveSection } from '../src/lib/interactiveSections'
 import { isPillarPath, isSeriesPillar, RESERVED_ARTICLE_SLUGS } from '../src/lib/pillars'
 
@@ -78,7 +77,6 @@ const EXACT_PAGES = new Set([
   '/unsubscribe',
   '/sector-sweep',
   '/interactive',
-  '/games',
 ])
 
 export type LegacyDecision =
@@ -230,9 +228,6 @@ export function shellDecision(pathname: string): ShellDecision {
   if (/^\/team\/[^/]+$/.test(path)) return { type: 'shell' }
   if (/^\/quiz\/[^/]+$/.test(path)) return { type: 'shell' }
   if (/^\/circuits\/[^/]+$/.test(path)) return { type: 'shell' }
-
-  const game = path.match(/^\/games\/([^/]+)$/)
-  if (game) return GAMES.some((item) => item.id === game[1]) ? { type: 'shell' } : { type: 'none' }
 
   if (/^\/interactive\/(?:polls|predictions)\/[^/]+$/.test(path)) return { type: 'shell' }
 

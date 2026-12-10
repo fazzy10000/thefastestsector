@@ -452,6 +452,21 @@ try {
   )
 
   db.prepare(
+    `INSERT OR REPLACE INTO newsletters
+     (id, subject, preview_text, content, edition, status, recipient_count, created_at, updated_at, sent_at, created_by)
+     VALUES (?, ?, ?, ?, 'all', 'sent', 2, ?, ?, ?, ?)`,
+  ).run(
+    'e2e-newsletter-sent',
+    'Sector Sweep: Sent Edition',
+    'Already in the inbox.',
+    '<p>This sent edition is on the web.</p>',
+    basePubTs,
+    basePubTs,
+    basePubTs,
+    ADMIN_ID,
+  )
+
+  db.prepare(
     `INSERT OR REPLACE INTO newsletter_subscribers (id, email, source, edition, status, created_at)
      VALUES (?, ?, 'footer', 'all', 'active', ?)`,
   ).run('e2e-sub-1', 'reader1@tfs.local', basePubTs)

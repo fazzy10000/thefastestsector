@@ -56,7 +56,6 @@ test.describe('Live production health, API contracts, SEO prerender, and securit
       { path: '/standings', heading: /Championship Standings/i },
       { path: '/schedule', heading: /Race Schedule/i },
       { path: '/quizzes', heading: /^Quizzes$/i },
-      { path: '/games', heading: /^Games$/i },
       { path: '/interactive', heading: /^Interactive$/i },
       { path: '/formula-1', heading: /^Formula 1$/i },
       { path: '/search?q=formula', heading: /Results for "formula"/i },
