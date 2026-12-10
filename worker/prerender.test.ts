@@ -34,6 +34,25 @@ describe('applyPrerender', () => {
 })
 
 describe('buildDocument', () => {
+  it('describes the homepage with the brand line after the tagline', async () => {
+    const env = {
+      DB: {
+        prepare() {
+          return {
+            bind() {
+              return this
+            },
+            all: async () => ({ results: [] }),
+          }
+        },
+      },
+    } as unknown as Env
+    const home = await buildDocument(env, new URL('https://thefastestsector.com/'), 200)
+    expect(home.description).toBe(
+      'Home of quick, quirky and reliable motorsport content. Created by women, for everyone. Motorsport news from The Fastest Sector.',
+    )
+  })
+
   it('gives a known game its own title and heading', async () => {
     const doc = await buildDocument({} as Env, new URL('https://thefastestsector.com/games/lights-out'), 200)
     expect(doc.heading).toBe('Lights Out')
