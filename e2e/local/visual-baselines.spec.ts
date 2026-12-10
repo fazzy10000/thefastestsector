@@ -19,12 +19,12 @@ test.describe('ARIA structural baselines and pixel visual regression suite', () 
 
     // 1. Home
     await page.goto('/')
+    await expect(page.getByText(/Monaco Grand Prix Strategy Breakdown/i).first()).toBeVisible()
     await assertVisualSanity(page, { mode: 'public' })
     await expect(page.locator('main')).toMatchAriaSnapshot(`
       - main:
         - heading "The Fastest Sector — Motorsport news and analysis" [level=1]
         - link /Top Story.*Monaco Grand Prix Strategy Breakdown/
-        - heading "Australian Grand Prix" [level=3]
         - heading "Latest News" [level=2]
         - heading /SECTOR SWEEP/ [level=3]
         - heading "Monaco Grand Prix Trivia" [level=3]

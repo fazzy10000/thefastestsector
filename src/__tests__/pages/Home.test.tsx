@@ -63,5 +63,8 @@ describe('Home page', () => {
     await waitFor(() => {
       expect(screen.getAllByText('Visible Article').length).toBeGreaterThan(0)
     })
+    expect(screen.getByText('Coming Up in Motorsport')).toBeInTheDocument()
+    expect(screen.queryByText('Upcoming Race Weekend')).not.toBeInTheDocument()
+    expect(screen.queryByText('Season schedule TBC')).not.toBeInTheDocument()
   })
 })
