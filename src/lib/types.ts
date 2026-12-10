@@ -365,3 +365,28 @@ export interface MediaAsset {
   updatedAt: number
   createdBy: string
 }
+
+export type AdPlacement = 'article-sidebar' | 'home' | 'in-article'
+export type AdSlotMode = 'custom' | 'adsense'
+
+export interface AdSlotConfig {
+  mode: AdSlotMode
+  adUnitId: string
+}
+
+export interface AdsConfig {
+  publisherId: string
+  slots: Record<AdPlacement, AdSlotConfig>
+}
+
+export interface ActiveCustomAd {
+  id: string
+  placement: string
+  imageUrl: string
+  targetUrl: string
+  html: string
+}
+
+export type ActiveAdResponse =
+  | { mode: 'custom'; ad: ActiveCustomAd | null }
+  | { mode: 'adsense'; publisherId: string; adUnitId: string; ad: null }

@@ -35,6 +35,7 @@ const RESERVED_SLUGS = new Set([
   'icons.svg',
   'robots.txt',
   'sitemap.xml',
+  'ads.txt',
 ])
 
 /** Category folder used in article URLs: /{category}/{slug}. `news` is a hub, not an article folder. */

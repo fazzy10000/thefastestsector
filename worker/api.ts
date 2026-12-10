@@ -37,6 +37,14 @@ import { ARTICLE_ROW_BY_SLUG } from './articleSql'
 import { cachedResolvePillar } from './pillarPages'
 import { quizQuestionShapeError } from '../src/lib/quiz'
 import { announcePending, ensureSlackColumns, slackEnabled } from './slackAnnounce'
+import { AD_PLACEMENTS } from '../src/lib/contracts'
+import type { AdPlacement } from '../src/lib/types'
+import {
+  getAdsConfig,
+  isValidAdUnitId,
+  isValidPublisherId,
+  validateAdsConfigInput,
+} from './adsense'
 
 function validateQuizQuestions(value: unknown): string | null {
   if (!Array.isArray(value)) return 'Questions must be a list.'
@@ -1638,8 +1646,57 @@ export async function handleApi(
     }
 
     // --- Ads ---
+    if (path === '/api/ads/config' && method === 'GET') {
+      const auth = await requireUser(request, env, 'manage_ads')
+      if ('error' in auth) return auth.error
+      const config = await getAdsConfig(env)
+      return json({ config }, { headers: { 'Cache-Control': 'no-store' } })
+    }
+
+    if (path === '/api/ads/config' && method === 'PUT') {
+      const auth = await requireUser(request, env, 'manage_ads')
+      if ('error' in auth) return auth.error
+      const body = await parseJson<unknown>(request)
+      const validated = validateAdsConfigInput(body)
+      if (!validated.ok) {
+        return json({ error: validated.error }, { status: 400 })
+      }
+      await env.DB.prepare(
+        `INSERT INTO settings (id, data_json) VALUES ('ads', ?)
+         ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json`,
+      )
+        .bind(JSON.stringify(validated.config))
+        .run()
+      await purgePublicTags(env, ['articles'])
+      return json({ ok: true, config: validated.config })
+    }
+
     if (path === '/api/ads/active' && method === 'GET') {
       const placement = url.searchParams.get('placement') || 'article-sidebar'
+      const noStore = { headers: { 'Cache-Control': 'no-store' } }
+      const config = await getAdsConfig(env)
+      if ((AD_PLACEMENTS as readonly string[]).includes(placement)) {
+        const slot = config.slots[placement as AdPlacement]
+        if (
+          slot.mode === 'adsense' &&
+          isValidPublisherId(config.publisherId) &&
+          isValidAdUnitId(slot.adUnitId)
+        ) {
+          return json(
+            {
+              mode: 'adsense',
+              publisherId: config.publisherId,
+              adUnitId: slot.adUnitId,
+              ad: null,
+            },
+            noStore,
+          )
+        }
+        if (slot.mode === 'adsense') {
+          return json({ mode: 'custom', ad: null }, noStore)
+        }
+      }
+
       const now = Date.now()
       const ad = await env.DB.prepare(
         `SELECT * FROM ads WHERE placement = ? AND active = 1
@@ -1649,19 +1706,23 @@ export async function handleApi(
       )
         .bind(placement, now, now)
         .first<AdRow>()
-      if (!ad) return json({ ad: null })
+      if (!ad) return json({ mode: 'custom', ad: null }, noStore)
       await env.DB.prepare('UPDATE ads SET impressions = impressions + 1 WHERE id = ?')
         .bind(ad.id)
         .run()
-      return json({
-        ad: {
-          id: ad.id,
-          placement: ad.placement,
-          imageUrl: rewriteMediaUrls(ad.image_url),
-          targetUrl: normalizeExternalUrl(ad.target_url),
-          html: ad.html,
+      return json(
+        {
+          mode: 'custom',
+          ad: {
+            id: ad.id,
+            placement: ad.placement,
+            imageUrl: rewriteMediaUrls(ad.image_url),
+            targetUrl: normalizeExternalUrl(ad.target_url),
+            html: ad.html,
+          },
         },
-      })
+        noStore,
+      )
     }
 
     const adClickMatch = path.match(/^\/api\/ads\/([^/]+)\/click$/)

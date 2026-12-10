@@ -104,6 +104,8 @@ describe('Worker + D1 integration: feeds, R2 media, auth guards, and scheduled c
       },
       { path: '/api/articles/some-id', method: 'DELETE' },
       { path: '/api/ads', method: 'GET' },
+      { path: '/api/ads/config', method: 'GET' },
+      { path: '/api/ads/config', method: 'PUT', body: JSON.stringify({}) },
       { path: '/api/newsletters', method: 'GET' },
       { path: '/api/settings', method: 'PUT', body: JSON.stringify({}) },
       { path: '/api/upload', method: 'POST' },
