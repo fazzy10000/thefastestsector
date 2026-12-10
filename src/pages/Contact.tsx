@@ -12,7 +12,6 @@ const SUBJECT_OPTIONS = [
   { value: 'press', label: 'Press & Media' },
   { value: 'feedback', label: 'Feedback' },
   { value: 'correction', label: 'Article Correction' },
-  { value: 'other', label: 'Other' },
 ]
 
 const FOUND_US_OPTIONS = [
@@ -21,7 +20,6 @@ const FOUND_US_OPTIONS = [
   { value: 'search', label: 'Search Engine' },
   { value: 'friend', label: 'Friend / Word of Mouth' },
   { value: 'reddit', label: 'Reddit / Forum' },
-  { value: 'podcast', label: 'Podcast' },
   { value: 'other', label: 'Other' },
 ]
 
