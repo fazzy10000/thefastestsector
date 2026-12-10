@@ -219,7 +219,7 @@ export default function Join() {
             className="inline-flex items-center gap-2 px-6 py-2.5 bg-primary text-white rounded-lg hover:bg-primary-dark transition-colors font-medium text-sm disabled:opacity-60"
           >
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-            {sending ? 'Submitting…' : 'Submit application'}
+            {sending ? 'Submitting…' : 'Register your interest'}
           </button>
         </form>
       )}
