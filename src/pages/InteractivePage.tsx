@@ -1,6 +1,6 @@
 import { Link, useParams } from 'react-router-dom'
 import { useEffect, useState } from 'react'
-import { Trophy, Target, BarChart2, Award, HelpCircle, Gamepad2, ChevronRight } from 'lucide-react'
+import { Target, BarChart2, HelpCircle, ChevronRight } from 'lucide-react'
 import SEO from '../components/SEO'
 import PollList from '../components/PollList'
 import RacingLoader from '../components/RacingLoader'
@@ -11,11 +11,8 @@ import NotFound from './NotFound'
 
 const FEATURES = [
   { key: 'quizzes', icon: HelpCircle, title: 'Quizzes', desc: 'Test your motorsport knowledge across all series.', href: '/quizzes', available: true },
-  { key: 'games', icon: Gamepad2, title: 'Games', desc: 'Fifteen mini-games: reactions, pit stops, flags, strategy and memory.', href: '/games', available: true },
   { key: 'polls', icon: BarChart2, title: 'Fan Polls', desc: 'Cast your vote and see what other fans think.', href: '/interactive/polls', available: true },
   { key: 'predictions', icon: Target, title: 'Predictions', desc: 'Make your predictions before each race weekend.', href: '/interactive/predictions', available: true },
-  { key: 'rankings', icon: Award, title: 'Championship Standings', desc: 'Live championship tables across the series we cover.', href: '/standings', available: true },
-  { key: 'challenges', icon: Trophy, title: 'Challenges', desc: 'Compete in seasonal challenges and win prizes.', href: '/interactive/challenges', available: false },
 ]
 
 export default function InteractivePage() {
@@ -49,7 +46,7 @@ export default function InteractivePage() {
     <div className="min-h-screen bg-surface-light dark:bg-surface-dark">
       <SEO
         title={current?.title ?? 'Interactive'}
-        description="Quizzes, games, polls and more — be part of the action."
+        description="Quizzes, polls and predictions — be part of the action."
       />
 
       <section className="bg-surface-dark text-white py-12 px-4">
@@ -59,7 +56,7 @@ export default function InteractivePage() {
             {current ? current.title : 'Interactive'}
           </h1>
           <p className="text-white/60">
-            {current?.desc ?? 'Quizzes, games, polls and challenges — put yourself at the heart of the action.'}
+            {current?.desc ?? 'Quizzes, polls and predictions — put yourself at the heart of the action.'}
           </p>
           {current && !current.available && (
             <p className="mt-4 text-sm text-yellow-400 font-medium">Coming soon — stay tuned!</p>

@@ -53,12 +53,10 @@ describe('buildDocument', () => {
     )
   })
 
-  it('gives a known game its own title and heading', async () => {
+  it('does not publish a public games page', async () => {
     const doc = await buildDocument({} as Env, new URL('https://thefastestsector.com/games/lights-out'), 200)
-    expect(doc.heading).toBe('Lights Out')
-    expect(doc.documentTitle).toContain('Lights Out')
-    expect(doc.markup).toContain('<h1>Lights Out</h1>')
-    expect(doc.httpStatus).toBeUndefined()
+    expect(doc.heading).not.toBe('Lights Out')
+    expect(doc.markup).not.toContain('<h1>Lights Out</h1>')
   })
 })
 

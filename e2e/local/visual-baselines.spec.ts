@@ -83,16 +83,7 @@ test.describe('ARIA structural baselines and pixel visual regression suite', () 
         - heading "Australian Grand Prix" [level=2]
     `)
 
-    // 5. Games hub & Lights Out
-    await page.goto('/games')
-    await assertVisualSanity(page, { mode: 'public' })
-    await expect(page.locator('main')).toMatchAriaSnapshot(`
-      - main:
-        - heading "Games" [level=1]
-        - link /Lights Out/
-    `)
-
-    // 6. Quizzes hub
+    // 5. Quizzes hub
     await page.goto('/quizzes')
     await expect(page.getByText('Monaco Grand Prix Trivia')).toBeVisible()
     await assertVisualSanity(page, { mode: 'public' })
@@ -104,7 +95,7 @@ test.describe('ARIA structural baselines and pixel visual regression suite', () 
           - link "Start quiz"
     `)
 
-    // 7. Admin Login
+    // 6. Admin Login
     await page.goto('/admin/login')
     await assertVisualSanity(page, { mode: 'admin-auth' })
     await expect(page.locator('body')).toMatchAriaSnapshot(`
@@ -115,7 +106,7 @@ test.describe('ARIA structural baselines and pixel visual regression suite', () 
     `)
   })
 
-  test('matches pixel visual baselines for header, footer, games, login, and home (light & dark)', async ({
+  test('matches pixel visual baselines for header, footer, login, and home (light & dark)', async ({
     page,
   }) => {
     test.setTimeout(120_000)
@@ -137,12 +128,6 @@ test.describe('ARIA structural baselines and pixel visual regression suite', () 
     await expect(page).toHaveScreenshot('home-dark-viewport.png')
 
     await expect(page.locator('footer')).toHaveScreenshot('footer.png')
-
-    // Lights Out game shell
-    await page.goto('/games/lights-out')
-    await expect(page.getByRole('button', { name: /Start sequence/i })).toBeVisible()
-    await assertVisualSanity(page, { mode: 'public' })
-    await expect(page.locator('main')).toHaveScreenshot('lights-out-game.png')
 
     // Admin login card
     await page.goto('/admin/login')

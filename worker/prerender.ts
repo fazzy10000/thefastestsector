@@ -1,4 +1,3 @@
-import { GAMES } from '../src/data/gameContent'
 import { prepareContentHtml } from '../src/lib/contentHtml'
 import { interactiveSection } from '../src/lib/interactiveSections'
 import { isPillarPath, isSeriesPillar, type PillarView } from '../src/lib/pillars'
@@ -74,13 +73,9 @@ const STATIC_PAGES: Record<string, { title: string; description: string }> = {
     title: 'Quizzes',
     description: 'Motorsport quizzes from The Fastest Sector.',
   },
-  '/games': {
-    title: 'Games',
-    description: 'Motorsport games from The Fastest Sector.',
-  },
   '/interactive': {
     title: 'Interactive',
-    description: 'Quizzes, games and the fan poll.',
+    description: 'Quizzes, polls and predictions.',
   },
   '/search': {
     title: 'Search',
@@ -450,21 +445,6 @@ export async function buildDocument(
       canonicalUrl,
       markup: pageMarkup(title, `<p>${escapeHtml(description)}</p>`),
       type: 'website',
-    }
-  }
-
-  const game = path.match(/^\/games\/([^/]+)$/)
-  if (game) {
-    const found = GAMES.find((item) => item.id === game[1])
-    if (found) {
-      return {
-        documentTitle: documentTitle(found.title),
-        heading: found.title,
-        description: metaDescription(found.description),
-        canonicalUrl,
-        markup: pageMarkup(found.title, `<p>${escapeHtml(found.description)}</p>`),
-        type: 'website',
-      }
     }
   }
 

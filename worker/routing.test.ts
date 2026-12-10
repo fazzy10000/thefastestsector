@@ -189,13 +189,13 @@ describe('app shell routes', () => {
     expect(shellDecision('/category/not-a-series')).toEqual({ type: 'none' })
     expect(shellDecision('/this-page-does-not-exist')).toEqual({ type: 'none' })
     expect(shellDecision('/formula-1/a-story/extra')).toEqual({ type: 'none' })
-    expect(shellDecision('/games/grid')).toEqual({ type: 'none' })
+    expect(shellDecision('/games')).toEqual({ type: 'none' })
+    expect(shellDecision('/games/lights-out')).toEqual({ type: 'none' })
     expect(shellDecision('/interactive/nope')).toEqual({ type: 'none' })
     expect(shellDecision('/formula-1/results')).toEqual({ type: 'none' })
   })
 
-  it('serves known games, interactive sections, and series pages', () => {
-    expect(shellDecision('/games/lights-out')).toEqual({ type: 'shell' })
+  it('serves interactive sections and series pages', () => {
     expect(shellDecision('/interactive/polls')).toEqual({ type: 'shell' })
     expect(shellDecision('/interactive/polls/best-wheel-to-wheel')).toEqual({ type: 'shell' })
     expect(shellDecision('/interactive/predictions/monaco-winner')).toEqual({ type: 'shell' })

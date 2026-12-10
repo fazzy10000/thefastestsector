@@ -137,24 +137,6 @@ test.describe('Public routes, shared API contracts, and interactive reader journ
     }
   })
 
-  test('completes an interactive reaction run in /games/lights-out', async ({ page }) => {
-    await page.clock.install()
-    await page.goto('/games/lights-out')
-
-    await expect(page.locator('h1')).toContainText(/Lights Out/i)
-    await page.getByRole('button', { name: /Start sequence/i }).click()
-    await expect(page.getByRole('button', { name: /^GO!$/i })).toBeVisible()
-
-    // Advance virtual clock past all 5 red lights (5 * 900ms) + max random hold (3500ms)
-    await page.clock.runFor(9_000)
-    await page.getByRole('button', { name: /^GO!$/i }).click()
-
-    await expect(page.getByText(/^\d+\s*ms$/).first()).toBeVisible()
-    await expect(page.getByText(/Personal best:/i)).toBeVisible()
-    await expect(page.getByRole('button', { name: /Run again/i })).toBeVisible()
-    await assertVisualSanity(page, { mode: 'public' })
-  })
-
   test('completes a full quiz playthrough on /quiz/:slug and shows final score', async ({
     page,
   }) => {

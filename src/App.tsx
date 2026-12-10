@@ -42,7 +42,6 @@ import NotFound from './pages/NotFound'
 import SectorSweep from './pages/SectorSweep'
 import InteractivePage from './pages/InteractivePage'
 import PollPage from './pages/PollPage'
-import GamesPage from './pages/GamesPage'
 import Join from './pages/Join'
 import Privacy from './pages/Privacy'
 import Policies from './pages/Policies'
@@ -86,8 +85,6 @@ export default function App() {
           <Route path="/interactive/polls/:slug" element={<PollPage />} />
           <Route path="/interactive/predictions/:slug" element={<PollPage />} />
           <Route path="/interactive/:section" element={<InteractivePage />} />
-          <Route path="/games" element={<GamesPage />} />
-          <Route path="/games/:gameId" element={<GamesPage />} />
           <Route path="/circuits/:slug" element={<PillarPage />} />
           <Route path="/:series/drivers/:slug" element={<PillarPage />} />
           <Route path="/:series/drivers" element={<PillarPage />} />

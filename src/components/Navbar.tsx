@@ -120,13 +120,12 @@ const NAV_CONFIG: NavItem[] = [
   {
     label: 'INTERACTIVE',
     href: '/interactive',
-    activePaths: ['/interactive', '/quizzes', '/quiz', '/games'],
+    activePaths: ['/interactive', '/quizzes', '/quiz'],
     columns: [
       {
         heading: 'Play',
         links: [
           { label: 'Quizzes', href: '/quizzes' },
-          { label: 'Games', href: '/games' },
           { label: 'Fan Polls', href: '/interactive/polls' },
           { label: 'Predictions', href: '/interactive/predictions' },
         ],

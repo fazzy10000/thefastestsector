@@ -1,4 +1,3 @@
-import { GAMES } from '../src/data/gameContent'
 import { INTERACTIVE_SECTIONS } from '../src/lib/interactiveSections'
 import type { Env } from './env'
 import { listPillarPaths } from './pillarPages'
@@ -15,7 +14,6 @@ const STATIC_PAGES: { loc: string; changefreq: string; priority: string }[] = [
   { loc: '/schedule', changefreq: 'weekly', priority: '0.8' },
   { loc: '/standings', changefreq: 'daily', priority: '0.8' },
   { loc: '/quizzes', changefreq: 'weekly', priority: '0.7' },
-  { loc: '/games', changefreq: 'monthly', priority: '0.7' },
   { loc: '/interactive', changefreq: 'monthly', priority: '0.6' },
   { loc: '/interactive/polls', changefreq: 'weekly', priority: '0.6' },
   { loc: '/sector-sweep', changefreq: 'weekly', priority: '0.7' },
@@ -149,14 +147,6 @@ export async function buildSitemap(env: Env): Promise<string> {
     })
   }
 
-  for (const game of GAMES) {
-    entries.push({
-      loc: `${BASE}/games/${game.id}`,
-      lastmod: today,
-      changefreq: 'monthly',
-      priority: '0.5',
-    })
-  }
   for (const section of INTERACTIVE_SECTIONS) {
     const loc = `${BASE}/interactive/${section.key}`
     if (entries.some((entry) => entry.loc === loc)) continue
