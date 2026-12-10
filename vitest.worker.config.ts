@@ -8,10 +8,10 @@ const INDEX_HTML = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>The Fastest Sector</title>
-    <meta name="description" content="Home of quick, quirky and reliable motorsport content." />
+    <meta name="description" content="Home of quick, quirky and reliable motorsport content. Created by women, for everyone." />
     <meta name="robots" content="index, follow" />
     <meta property="og:title" content="The Fastest Sector" />
-    <meta property="og:description" content="Home of quick, quirky and reliable motorsport content." />
+    <meta property="og:description" content="Home of quick, quirky and reliable motorsport content. Created by women, for everyone." />
     <meta property="og:type" content="website" />
   </head>
   <body>

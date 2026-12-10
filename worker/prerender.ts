@@ -48,7 +48,7 @@ const CATEGORY_TAGLINES: Record<string, string> = {
 const STATIC_PAGES: Record<string, { title: string; description: string }> = {
   '/': {
     title: 'The Fastest Sector',
-    description: 'Home of quick, quirky and reliable motorsport content.',
+    description: 'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.',
   },
   '/about': {
     title: 'About',
@@ -523,7 +523,7 @@ export async function buildDocument(
 
   const known = STATIC_PAGES[path]
   const title = known?.title || 'The Fastest Sector'
-  const blurb = known?.description || 'Home of quick, quirky and reliable motorsport content.'
+  const blurb = known?.description || 'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.'
   return {
     documentTitle: documentTitle(title),
     heading: title,

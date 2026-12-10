@@ -60,7 +60,7 @@ export function documentTitle(title?: string): string {
 }
 
 export function metaDescription(text?: string, fallback?: string): string {
-  let value = decodeHtmlEntities(text || fallback || 'Home of quick, quirky and reliable motorsport content.')
+  let value = decodeHtmlEntities(text || fallback || 'Home of quick, quirky and reliable motorsport content. Created by women, for everyone.')
     .replace(/\s+/g, ' ')
     .trim()
   if (value.length > DESC_MAX) {
