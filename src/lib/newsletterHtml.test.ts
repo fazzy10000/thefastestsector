@@ -11,6 +11,23 @@ describe('wrapNewsletterHtml view in browser', () => {
     expect(html).toContain('text-align:right')
     expect(html.indexOf('display:none')).toBeLessThan(html.indexOf('View in browser'))
     expect(html.indexOf('View in browser')).toBeLessThan(html.indexOf('<img'))
+    expect(html.startsWith('<!DOCTYPE html>')).toBe(true)
+  })
+
+  it('keeps a fixed 600px card that Gmail on the web can render', () => {
+    const html = wrapNewsletterHtml('<p>Hello</p><img src="/media/images/car.png" alt="Car" />', 'Preview line', {
+      viewInBrowserUrl: VIEW_URL,
+    })
+    expect(html).toContain('class="tfs-container" role="presentation" width="600"')
+    expect(html).toContain('style="width:600px;max-width:600px;background:#ffffff;border-collapse:collapse"')
+    expect(html).toContain('width="600" height="200"')
+    expect(html).toContain('style="display:block;width:600px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none"')
+    expect(html).toContain('@media only screen and (max-width: 620px)')
+    expect(html).toContain('.tfs-banner { width: 100% !important; height: auto !important; }')
+    expect(html.indexOf('<style>')).toBeLessThan(html.indexOf('<body>'))
+    expect(html).toContain('background:#ffffff;padding:12px 16px 0;')
+    expect(html).toContain('src="https://thefastestsector.com/media/images/car.png"')
+    expect(html).not.toContain('width:100%;max-width:600px')
   })
 
   it('omits the link when no url is given', () => {
