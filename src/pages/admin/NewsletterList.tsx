@@ -62,24 +62,6 @@ export default function NewsletterList() {
         </div>
       </div>
 
-      {subscribers.length > 0 && (
-        <div className="bg-white rounded-xl border border-gray-200 mb-8 overflow-hidden">
-          <div className="px-5 py-3 border-b border-gray-100">
-            <h2 className="text-sm font-bold text-gray-900">Recent subscribers</h2>
-          </div>
-          <ul className="divide-y divide-gray-100 max-h-48 overflow-y-auto">
-            {subscribers.slice(0, 12).map((s) => (
-              <li key={s.id} className="px-5 py-2.5 flex items-center justify-between gap-3 text-sm">
-                <span className="text-gray-800 truncate">{s.email}</span>
-                <span className="text-xs text-gray-400 capitalize shrink-0">
-                  {s.source}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       {loading ? (
         <p className="text-gray-500 text-sm">Loading…</p>
       ) : list.length === 0 ? (
