@@ -1,5 +1,7 @@
 const BANNER = 'https://thefastestsector.com/sector-sweep-email-banner.png'
 const SITE = 'https://thefastestsector.com'
+const BANNER_WIDTH = 600
+const BANNER_HEIGHT = 200
 
 function escapeHtml(value: string) {
   return value
@@ -7,6 +9,12 @@ function escapeHtml(value: string) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
+}
+
+/** Inbox preview text. The spacer stops the rest of the email leaking into the snippet. */
+function hiddenPreview(previewText: string) {
+  const pad = '&zwnj;&nbsp;'.repeat(48)
+  return `<div style="display:none;font-size:1px;color:#f4f4f4;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;mso-hide:all;">${escapeHtml(previewText)}${pad}</div>`
 }
 
 function isEmptyBody(html: string) {
@@ -44,9 +52,7 @@ export function wrapNewsletterHtml(
   },
 ): string {
   const banner = opts?.bannerUrl || BANNER
-  const preview = previewText
-    ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0">${escapeHtml(previewText)}</div>`
-    : ''
+  const preview = previewText ? hiddenPreview(previewText) : ''
 
   const webView = Boolean(opts?.webView)
   const assetOrigin = opts?.assetOrigin || SITE
@@ -64,45 +70,43 @@ export function wrapNewsletterHtml(
         ? `<br/><span style="color:#aaaaaa">Unsubscribe</span>`
         : ''
 
-  const viewRow = webView
+  const viewLink = webView
     ? ''
     : opts?.viewInBrowserUrl
-      ? `<tr>
-          <td align="right" style="background:#f4f4f4;padding:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;color:#888888;text-align:right">
-            <a href="${escapeHtml(opts.viewInBrowserUrl)}" style="color:#c8102e;text-decoration:underline">View in browser</a>
-          </td>
-        </tr>`
+      ? `<a href="${escapeHtml(opts.viewInBrowserUrl)}" style="color:#c8102e;text-decoration:underline">View in browser</a>`
       : opts?.forPreview
-        ? `<tr>
-          <td align="right" style="background:#f4f4f4;padding:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;color:#888888;text-align:right">
-            <span style="color:#aaaaaa">View in browser</span>
-          </td>
-        </tr>`
+        ? `<span style="color:#aaaaaa">View in browser</span>`
         : ''
 
+  // A blank first row sits ahead of the link. Gmail’s website hides the first
+  // row that follows a display:none preview, and this row is the one it can take.
+  const viewRow = viewLink
+    ? `<tr>
+          <td height="1" style="background:#ffffff;font-size:0;line-height:0;height:1px;">&nbsp;</td>
+        </tr>
+        <tr>
+          <td align="right" style="background:#ffffff;padding:12px 16px 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:16px;color:#888888;text-align:right">
+            ${viewLink}
+          </td>
+        </tr>`
+    : ''
+
   const table = `${preview}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4;margin:0;padding:24px 0;font-family:Arial,Helvetica,sans-serif;border-collapse:collapse">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f4f4;margin:0;font-family:Arial,Helvetica,sans-serif;border-collapse:collapse">
   <tr>
-    <td align="center" style="padding:0 12px">
-      <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-collapse:collapse">
+    <td align="center" style="padding:24px 12px">
+      <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+      <table class="tfs-container" role="presentation" width="${BANNER_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="width:${BANNER_WIDTH}px;max-width:${BANNER_WIDTH}px;background:#ffffff;border-collapse:collapse">
         ${viewRow}
         <tr>
-          <td style="padding:0;line-height:0;font-size:0">
+          <td style="padding:0;line-height:0;font-size:0" width="${BANNER_WIDTH}">
             <a href="${SITE}" style="display:block;text-decoration:none">
-              <img src="${banner}" alt="Sector Sweep Newsletter — The Fastest Sector" width="600" style="display:block;width:100%;max-width:600px;height:auto;border:0" />
+              <img class="tfs-banner" src="${banner}" alt="Sector Sweep Newsletter — The Fastest Sector" width="${BANNER_WIDTH}" height="${BANNER_HEIGHT}" border="0" style="display:block;width:${BANNER_WIDTH}px;max-width:100%;height:auto;border:0;outline:none;text-decoration:none" />
             </a>
           </td>
         </tr>
         <tr>
           <td class="tfs-body" style="padding:28px 28px 8px;color:#222222;line-height:1.65;font-size:16px;word-break:break-word">
-            <style>
-              .tfs-body img { max-width: 100% !important; height: auto !important; display: block; margin: 16px 0; }
-              .tfs-body a { color: #c8102e; }
-              .tfs-body p { margin: 0 0 16px; }
-              .tfs-body h2 { margin: 24px 0 8px; font-size: 22px; color: #111; }
-              .tfs-body h3 { margin: 20px 0 8px; font-size: 18px; color: #111; }
-              .tfs-body ul, .tfs-body ol { margin: 0 0 16px; padding-left: 22px; }
-            </style>
             ${body}
           </td>
         </tr>
@@ -114,11 +118,10 @@ export function wrapNewsletterHtml(
           </td>
         </tr>
       </table>
+      <!--[if mso]></td></tr></table><![endif]-->
     </td>
   </tr>
 </table>`
-
-  if (!opts?.forPreview && !webView) return table
 
   const title = webView && opts?.title ? `<title>${escapeHtml(opts.title)}</title>\n  ` : ''
   const robots = webView ? `<meta name="robots" content="noindex" />\n  ` : ''
@@ -128,10 +131,20 @@ export function wrapNewsletterHtml(
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   ${title}${robots}<base target="_blank" />
   <style>
     html, body { margin: 0; padding: 0; background: #f4f4f4; }
-    img { max-width: 100%; height: auto; }
+    .tfs-body img { max-width: 100% !important; height: auto !important; display: block; margin: 16px 0; }
+    .tfs-body a { color: #c8102e; }
+    .tfs-body p { margin: 0 0 16px; }
+    .tfs-body h2 { margin: 24px 0 8px; font-size: 22px; color: #111; }
+    .tfs-body h3 { margin: 20px 0 8px; font-size: 18px; color: #111; }
+    .tfs-body ul, .tfs-body ol { margin: 0 0 16px; padding-left: 22px; }
+    @media only screen and (max-width: 620px) {
+      .tfs-container { width: 100% !important; }
+      .tfs-banner { width: 100% !important; height: auto !important; }
+    }
   </style>
 </head>
 <body>${table}</body>
