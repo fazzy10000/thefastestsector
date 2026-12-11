@@ -1,8 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
+import { format } from 'date-fns'
 import { CheckCircle, ChevronRight, Loader2 } from 'lucide-react'
 import SEO from '../components/SEO'
+import { api } from '../lib/api'
 import { submitNewsletter } from '../lib/submissions'
+
+interface SectorSweepIssue {
+  id: string
+  subject: string
+  previewText: string
+  sentAt: number
+  url: string
+}
 
 const BENEFITS = [
   'Top stories and flashbacks',
@@ -17,6 +27,25 @@ export default function SectorSweep() {
   const [subscribed, setSubscribed] = useState(false)
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [issues, setIssues] = useState<SectorSweepIssue[]>([])
+  const [loadingIssues, setLoadingIssues] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    api<{ issues: SectorSweepIssue[] }>('/api/sector-sweep/issues')
+      .then((data) => {
+        if (active) setIssues(data.issues || [])
+      })
+      .catch(() => {
+        if (active) setIssues([])
+      })
+      .finally(() => {
+        if (active) setLoadingIssues(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     if (!location.hash) return
@@ -44,6 +73,9 @@ export default function SectorSweep() {
       setSending(false)
     }
   }
+
+  const latestIssue = issues[0] ?? null
+  const pastIssues = issues.slice(1)
 
   return (
     <div className="min-h-screen bg-surface-light dark:bg-surface-dark">
@@ -110,22 +142,41 @@ export default function SectorSweep() {
           Latest Edition
         </h2>
         <p className="text-sm text-center text-text-secondary dark:text-white/60 mb-6">
-          Jump into the latest coverage from across the motorsport world below.
+          Read the latest issue of Sector Sweep right in your browser.
         </p>
         <div className="bg-white dark:bg-white/5 rounded-xl border border-gray-200 dark:border-white/10 p-6 text-center">
-          <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-2">This month</p>
-          <h3 className="text-lg font-black text-text-primary dark:text-white mb-2">
-            Sector Sweep — Latest Digest
-          </h3>
-          <p className="text-sm text-text-secondary dark:text-white/60 mb-4 max-w-xl mx-auto">
-            Catch the headline stories, race weekends and standings from across F1, Formula E, IndyCar, F1 Academy and the feeder ladder.
-          </p>
-          <Link
-            to="/category/news"
-            className="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline"
-          >
-            Read latest coverage <ChevronRight className="w-4 h-4" />
-          </Link>
+          {loadingIssues ? (
+            <p className="text-sm text-text-secondary dark:text-white/60">Loading latest edition…</p>
+          ) : latestIssue ? (
+            <>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-2">
+                {format(new Date(latestIssue.sentAt), 'MMMM d, yyyy')}
+              </p>
+              <h3 className="text-lg font-black text-text-primary dark:text-white mb-2">
+                {latestIssue.subject}
+              </h3>
+              <p className="text-sm text-text-secondary dark:text-white/60 mb-4 max-w-xl mx-auto">
+                {latestIssue.previewText ||
+                  'Catch the headline stories, race weekends and standings from across F1, Formula E, IndyCar, F1 Academy and the feeder ladder.'}
+              </p>
+              <a
+                href={latestIssue.url}
+                className="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline"
+              >
+                Read latest edition <ChevronRight className="w-4 h-4" />
+              </a>
+            </>
+          ) : (
+            <>
+              <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-2">Coming soon</p>
+              <h3 className="text-lg font-black text-text-primary dark:text-white mb-2">
+                First Edition On The Way
+              </h3>
+              <p className="text-sm text-text-secondary dark:text-white/60 max-w-xl mx-auto">
+                Subscribe above to get the next Sector Sweep delivered straight to your inbox.
+              </p>
+            </>
+          )}
         </div>
       </section>
 
@@ -133,15 +184,40 @@ export default function SectorSweep() {
         <div className="max-w-3xl mx-auto text-center">
           <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-2">Archive</p>
           <h2 className="text-xl font-black text-text-primary dark:text-white mb-3">Browse past editions</h2>
-          <p className="text-sm text-text-secondary dark:text-white/60 mb-4">
-            Catch up on what you missed. Browse our full news archive across every series.
-          </p>
-          <Link
-            to="/category/news"
-            className="inline-block px-6 py-2.5 border border-primary text-primary text-sm font-bold uppercase tracking-wider rounded hover:bg-primary hover:text-white transition-colors"
-          >
-            Browse archive
-          </Link>
+          {pastIssues.length > 0 ? (
+            <ul className="mt-5 space-y-3 text-left">
+              {pastIssues.map((issue) => (
+                <li
+                  key={issue.id}
+                  className="bg-white dark:bg-white/5 rounded-xl border border-gray-200 dark:border-white/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-primary mb-1">
+                      {format(new Date(issue.sentAt), 'MMMM d, yyyy')}
+                    </p>
+                    <h3 className="text-sm font-bold text-text-primary dark:text-white truncate">
+                      {issue.subject}
+                    </h3>
+                    {issue.previewText && (
+                      <p className="text-xs text-text-secondary dark:text-white/60 mt-1 line-clamp-2">
+                        {issue.previewText}
+                      </p>
+                    )}
+                  </div>
+                  <a
+                    href={issue.url}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline shrink-0"
+                  >
+                    Read edition <ChevronRight className="w-4 h-4" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-text-secondary dark:text-white/60">
+              More past editions will appear here as new issues of Sector Sweep are published.
+            </p>
+          )}
         </div>
       </section>
     </div>

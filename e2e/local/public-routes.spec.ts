@@ -4,6 +4,7 @@ import {
   AuthMeResponseSchema,
   QuizzesResponseSchema,
   ScheduleResponseSchema,
+  SectorSweepIssuesResponseSchema,
   SiteSettingsResponseSchema,
   StandingsResponseSchema,
   parseContract,
@@ -202,7 +203,23 @@ test.describe('Public routes, shared API contracts, and interactive reader journ
     await assertVisualSanity(page, { mode: 'public' })
   })
 
-  test('serves a sent Sector Sweep issue in the browser and hides drafts', async ({ request }) => {
+  test('serves a sent Sector Sweep issue in the browser and hides drafts', async ({ page, request }) => {
+    const issuesRes = await request.get('/api/sector-sweep/issues')
+    expect(issuesRes.status()).toBe(200)
+    const issuesPayload = parseContract(
+      SectorSweepIssuesResponseSchema,
+      await issuesRes.json(),
+      'GET /api/sector-sweep/issues',
+    )
+    expect(issuesPayload.issues.some((i) => i.id === E2E_SEED_TARGETS.sentNewsletterId)).toBe(true)
+    expect(issuesPayload.issues.some((i) => i.id === E2E_SEED_TARGETS.newsletterId)).toBe(false)
+
+    await page.goto('/sector-sweep')
+    const latestLink = page.locator(
+      `a[href="/sector-sweep/issues/${E2E_SEED_TARGETS.sentNewsletterId}"]`,
+    )
+    await expect(latestLink).toBeVisible()
+
     const sent = await request.get(`/sector-sweep/issues/${E2E_SEED_TARGETS.sentNewsletterId}`)
     expect(sent.status()).toBe(200)
     expect(sent.headers()['content-type'] || '').toContain('text/html')

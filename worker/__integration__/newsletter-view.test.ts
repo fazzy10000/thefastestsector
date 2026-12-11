@@ -287,6 +287,53 @@ describe('Sector Sweep view in browser', () => {
     expect(hidden.status).toBe(404)
   })
 
+  it('lists only sent Sector Sweep issues publicly in reverse chronological order', async () => {
+    await env.DB.prepare('DELETE FROM newsletters').run()
+    const older = Date.now() - 120_000
+    const newer = Date.now() - 30_000
+    await insertNewsletter({
+      id: 'issue-old',
+      subject: 'Sector Sweep — Issue 01',
+      preview: 'First edition',
+      content: '<p>Old body</p>',
+      status: 'sent',
+      sentAt: older,
+      recipientCount: 40,
+    })
+    await insertNewsletter({
+      id: 'issue-new',
+      subject: 'Sector Sweep — Issue 02',
+      preview: 'Second edition',
+      content: '<p>New body</p>',
+      status: 'sent',
+      sentAt: newer,
+      recipientCount: 55,
+    })
+    await insertNewsletter({
+      id: 'issue-draft',
+      subject: 'Sector Sweep — Draft 03',
+      preview: 'Not sent',
+      content: '<p>Draft body</p>',
+      status: 'draft',
+      sentAt: null,
+    })
+
+    const res = await SELF.fetch('https://thefastestsector.com/api/sector-sweep/issues')
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('public, max-age=60')
+    const data = (await res.json()) as { issues: Array<Record<string, unknown>> }
+    expect(data.issues.map((i) => i.id)).toEqual(['issue-new', 'issue-old'])
+    expect(data.issues[0]).toEqual({
+      id: 'issue-new',
+      subject: 'Sector Sweep — Issue 02',
+      previewText: 'Second edition',
+      sentAt: newer,
+      url: '/sector-sweep/issues/issue-new',
+    })
+    expect(data.issues[0]).not.toHaveProperty('content')
+    expect(data.issues[0]).not.toHaveProperty('recipientCount')
+  })
+
   it('rejects an unknown newsletter id before sending', async () => {
     const cookie = await loginCookie()
     const { spy } = installResendSpy()

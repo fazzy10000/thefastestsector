@@ -353,6 +353,18 @@ export const AuthMeResponseSchema = z.object({
   user: AuthUserSchema.nullable(),
 })
 
+export const SectorSweepIssueSchema = z.object({
+  id: z.string().min(1),
+  subject: z.string(),
+  previewText: z.string(),
+  sentAt: z.number(),
+  url: z.string().min(1),
+})
+
+export const SectorSweepIssuesResponseSchema = z.object({
+  issues: z.array(SectorSweepIssueSchema),
+})
+
 export type CategoryContract = z.infer<typeof CategorySchema>
 export type ContentTypeContract = z.infer<typeof ContentTypeSchema>
 export type ArticleStatusContract = z.infer<typeof ArticleStatusSchema>

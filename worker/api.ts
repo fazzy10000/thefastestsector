@@ -1010,6 +1010,34 @@ export async function handleApi(
     }
 
     // --- Newsletter send ---
+    if (path === '/api/sector-sweep/issues' && method === 'GET') {
+      const { results } = await env.DB.prepare(
+        `SELECT id, subject, preview_text, sent_at, updated_at
+         FROM newsletters
+         WHERE status = 'sent'
+         ORDER BY COALESCE(sent_at, updated_at) DESC
+         LIMIT 50`,
+      ).all<{
+        id: string
+        subject: string
+        preview_text: string
+        sent_at: number | null
+        updated_at: number
+      }>()
+      return json(
+        {
+          issues: (results || []).map((n) => ({
+            id: n.id,
+            subject: n.subject,
+            previewText: n.preview_text || '',
+            sentAt: n.sent_at ?? n.updated_at,
+            url: `/sector-sweep/issues/${encodeURIComponent(n.id)}`,
+          })),
+        },
+        { headers: { 'Cache-Control': 'public, max-age=60' } },
+      )
+    }
+
     if (path === '/api/newsletter/status' && method === 'GET') {
       return json({
         configured: Boolean(env.RESEND_API_KEY),
