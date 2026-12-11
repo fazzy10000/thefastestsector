@@ -216,7 +216,7 @@ test.describe('Public routes, shared API contracts, and interactive reader journ
 
     await page.goto('/sector-sweep')
     const latestLink = page.locator(
-      `a[href="/sector-sweep/issues/${E2E_SEED_TARGETS.sentNewsletterId}"]`,
+      `a[href="/sector-sweep/issues/${E2E_SEED_TARGETS.sentNewsletterId}?from=sector-sweep"]`,
     )
     await expect(latestLink).toBeVisible()
 

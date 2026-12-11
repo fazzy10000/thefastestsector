@@ -49,6 +49,8 @@ export function wrapNewsletterHtml(
     title?: string
     /** Origin used to absolutize /media and /newsletter images. Defaults to the public site. */
     assetOrigin?: string
+    /** Back navigation link shown at the top of the hosted web view only. */
+    backLink?: { href: string; label: string }
   },
 ): string {
   const banner = opts?.bannerUrl || BANNER
@@ -91,13 +93,22 @@ export function wrapNewsletterHtml(
         </tr>`
     : ''
 
+  const backRow =
+    webView && opts?.backLink
+      ? `<tr>
+          <td align="left" style="background:#ffffff;padding:14px 20px;border-bottom:1px solid #ececec;font-family:Arial,Helvetica,sans-serif">
+            <a href="${escapeHtml(opts.backLink.href)}" target="_self" class="tfs-back" style="display:inline-block;padding:7px 14px;border:1px solid #c8102e;border-radius:6px;font-size:13px;font-weight:700;line-height:1.2;color:#c8102e;text-decoration:none">&larr; ${escapeHtml(opts.backLink.label)}</a>
+          </td>
+        </tr>`
+      : ''
+
   const table = `${preview}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f4f4f4;margin:0;font-family:Arial,Helvetica,sans-serif;border-collapse:collapse">
   <tr>
     <td align="center" style="padding:24px 12px">
       <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
       <table class="tfs-container" role="presentation" width="${BANNER_WIDTH}" cellpadding="0" cellspacing="0" border="0" style="width:${BANNER_WIDTH}px;max-width:${BANNER_WIDTH}px;background:#ffffff;border-collapse:collapse">
-        ${viewRow}
+        ${backRow || viewRow}
         <tr>
           <td style="padding:0;line-height:0;font-size:0" width="${BANNER_WIDTH}">
             <a href="${SITE}" style="display:block;text-decoration:none">
@@ -137,6 +148,7 @@ export function wrapNewsletterHtml(
     html, body { margin: 0; padding: 0; background: #f4f4f4; }
     .tfs-body img { max-width: 100% !important; height: auto !important; display: block; margin: 16px 0; }
     .tfs-body a { color: #c8102e; }
+    .tfs-back:hover { background: #c8102e !important; color: #ffffff !important; }
     .tfs-body p { margin: 0 0 16px; }
     .tfs-body h2 { margin: 24px 0 8px; font-size: 22px; color: #111; }
     .tfs-body h3 { margin: 20px 0 8px; font-size: 18px; color: #111; }

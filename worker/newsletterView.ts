@@ -31,12 +31,32 @@ function plain(status: number, method: string, body: string): Response {
   return new Response(body, { status, headers })
 }
 
+export function resolveNewsletterBackLink(
+  from: string | null | undefined,
+  id: string,
+): { href: string; label: string } {
+  switch (from) {
+    case 'sector-sweep':
+      return { href: '/sector-sweep', label: 'Back to The Fastest Sector' }
+    case 'admin-list':
+      return { href: '/admin/newsletter', label: 'Back to Newsletters' }
+    case 'admin-edit':
+      return {
+        href: `/admin/newsletter/edit/${encodeURIComponent(id)}`,
+        label: 'Back to Newsletter Editor',
+      }
+    default:
+      return { href: '/', label: 'Back to The Fastest Sector' }
+  }
+}
+
 /** Public HTML copy of one sent Sector Sweep issue. Drafts and unknown ids are 404. */
 export async function renderNewsletterIssue(
   env: Env,
   id: string,
   method: string,
   origin: string,
+  from?: string | null,
 ): Promise<Response> {
   const row = await env.DB.prepare(
     `SELECT subject, preview_text, content FROM newsletters WHERE id = ? AND status = 'sent'`,
@@ -50,6 +70,7 @@ export async function renderNewsletterIssue(
     webView: true,
     title: `${row.subject} — Sector Sweep`,
     assetOrigin: origin,
+    backLink: resolveNewsletterBackLink(from, id),
   })
   const headers = {
     'Content-Type': 'text/html; charset=utf-8',

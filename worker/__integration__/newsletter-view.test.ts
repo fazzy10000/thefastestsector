@@ -125,6 +125,32 @@ describe('Sector Sweep view in browser', () => {
     expect(html).toContain('src="https://thefastestsector.com/media/images/car.png"')
     expect(html).not.toContain('View in browser')
     expect(html).not.toContain('unsubscribe?e=')
+    expect(html).toContain('href="/" target="_self"')
+    expect(html).toContain('&larr; Back to The Fastest Sector</a>')
+
+    const fromSweep = await SELF.fetch(
+      'https://thefastestsector.com/sector-sweep/issues/sent-issue-1?from=sector-sweep',
+    )
+    expect(await fromSweep.text()).toContain('href="/sector-sweep" target="_self"')
+
+    const fromAdminList = await SELF.fetch(
+      'https://thefastestsector.com/sector-sweep/issues/sent-issue-1?from=admin-list',
+    )
+    const adminListHtml = await fromAdminList.text()
+    expect(adminListHtml).toContain('href="/admin/newsletter" target="_self"')
+    expect(adminListHtml).toContain('&larr; Back to Newsletters</a>')
+
+    const fromAdminEdit = await SELF.fetch(
+      'https://thefastestsector.com/sector-sweep/issues/sent-issue-1?from=admin-edit',
+    )
+    const adminEditHtml = await fromAdminEdit.text()
+    expect(adminEditHtml).toContain('href="/admin/newsletter/edit/sent-issue-1" target="_self"')
+    expect(adminEditHtml).toContain('&larr; Back to Newsletter Editor</a>')
+
+    const fromUntrusted = await SELF.fetch(
+      'https://thefastestsector.com/sector-sweep/issues/sent-issue-1?from=https://evil.example',
+    )
+    expect(await fromUntrusted.text()).toContain('href="/" target="_self"')
 
     const head = await SELF.fetch('https://thefastestsector.com/sector-sweep/issues/sent-issue-1', {
       method: 'HEAD',

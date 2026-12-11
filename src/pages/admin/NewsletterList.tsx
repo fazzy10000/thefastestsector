@@ -114,7 +114,7 @@ export default function NewsletterList() {
                     <div className="flex items-center justify-end gap-2">
                       {item.status === 'sent' && (
                         <a
-                          href={`/sector-sweep/issues/${encodeURIComponent(item.id)}`}
+                          href={`/sector-sweep/issues/${encodeURIComponent(item.id)}?from=admin-list`}
                           target="_blank"
                           rel="noreferrer"
                           className="text-xs font-medium text-primary hover:underline"

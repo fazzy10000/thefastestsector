@@ -377,7 +377,7 @@ export default function NewsletterEditor() {
           </p>
           {id && issueStatus === 'sent' && (
             <a
-              href={`/sector-sweep/issues/${encodeURIComponent(id)}`}
+              href={`/sector-sweep/issues/${encodeURIComponent(id)}?from=admin-edit`}
               target="_blank"
               rel="noreferrer"
               className="inline-block text-sm font-medium text-primary hover:underline mt-1"

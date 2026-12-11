@@ -78,4 +78,26 @@ describe('wrapNewsletterHtml view in browser', () => {
     expect(web).toContain('<title>&lt;script&gt;alert(1)&lt;/script&gt;</title>')
     expect(web).not.toContain('<title><script>')
   })
+
+  it('renders a same-tab back button only in webView', () => {
+    const web = wrapNewsletterHtml('<p>Hi</p>', '', {
+      webView: true,
+      backLink: { href: '/sector-sweep', label: 'Back to The Fastest Sector' },
+    })
+    expect(web).toContain('href="/sector-sweep" target="_self"')
+    expect(web).toContain('&larr; Back to The Fastest Sector</a>')
+    expect(web.indexOf('Back to The Fastest Sector')).toBeLessThan(web.indexOf('<img'))
+
+    const email = wrapNewsletterHtml('<p>Hi</p>', '', {
+      viewInBrowserUrl: VIEW_URL,
+      backLink: { href: '/sector-sweep', label: 'Back to The Fastest Sector' },
+    })
+    expect(email).not.toContain('Back to The Fastest Sector')
+
+    const preview = wrapNewsletterHtml('<p>Hi</p>', '', {
+      forPreview: true,
+      backLink: { href: '/sector-sweep', label: 'Back to The Fastest Sector' },
+    })
+    expect(preview).not.toContain('Back to The Fastest Sector')
+  })
 })

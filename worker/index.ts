@@ -299,7 +299,7 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
     const issueId = newsletterIssueId(path)
     if (issueId) {
       if (canonicalOrigin) return redirect(absolute(origin, path, url.search))
-      return renderNewsletterIssue(env, issueId, request.method, origin)
+      return renderNewsletterIssue(env, issueId, request.method, origin, url.searchParams.get('from'))
     }
 
     const shell = shellDecision(path)

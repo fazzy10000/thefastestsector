@@ -160,7 +160,7 @@ export default function SectorSweep() {
                   'Catch the headline stories, race weekends and standings from across F1, Formula E, IndyCar, F1 Academy and the feeder ladder.'}
               </p>
               <a
-                href={latestIssue.url}
+                href={`${latestIssue.url}?from=sector-sweep`}
                 className="inline-flex items-center gap-1 text-sm font-bold text-primary hover:underline"
               >
                 Read latest edition <ChevronRight className="w-4 h-4" />
@@ -205,7 +205,7 @@ export default function SectorSweep() {
                     )}
                   </div>
                   <a
-                    href={issue.url}
+                    href={`${issue.url}?from=sector-sweep`}
                     className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline shrink-0"
                   >
                     Read edition <ChevronRight className="w-4 h-4" />
