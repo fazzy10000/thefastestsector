@@ -37,6 +37,7 @@ import { ARTICLE_ROW_BY_SLUG } from './articleSql'
 import { cachedResolvePillar } from './pillarPages'
 import { quizQuestionShapeError } from '../src/lib/quiz'
 import { announcePending, ensureSlackColumns, slackEnabled } from './slackAnnounce'
+import { announceDiscordPending, discordEnabled, ensureDiscordColumns } from './discordAnnounce'
 
 function validateQuizQuestions(value: unknown): string | null {
   if (!Array.isArray(value)) return 'Questions must be a list.'
@@ -671,18 +672,21 @@ export async function publishDueScheduled(
   env: Env,
 ): Promise<{ published: boolean; ids: string[] }> {
   await ensureSlackColumns(env)
+  await ensureDiscordColumns(env)
   const now = Date.now()
-  const enabled = slackEnabled(env) ? 1 : 0
+  const slackOn = slackEnabled(env) ? 1 : 0
+  const discordOn = discordEnabled(env) ? 1 : 0
   const { results } = await env.DB.prepare(
     `UPDATE articles
      SET status = 'published',
          published_at = scheduled_at,
          updated_at = ?,
-         slack_pending = CASE WHEN ? = 1 AND slack_notified_at IS NULL THEN 1 ELSE slack_pending END
+         slack_pending = CASE WHEN ? = 1 AND slack_notified_at IS NULL THEN 1 ELSE slack_pending END,
+         discord_pending = CASE WHEN ? = 1 AND discord_notified_at IS NULL THEN 1 ELSE discord_pending END
      WHERE status = 'scheduled' AND scheduled_at IS NOT NULL AND scheduled_at <= ?
      RETURNING id`,
   )
-    .bind(now, enabled, now)
+    .bind(now, slackOn, discordOn, now)
     .all<{ id: string }>()
   const ids = (results || []).map((row) => row.id)
   return { published: ids.length > 0, ids }
@@ -703,6 +707,7 @@ export async function handleApi(
   try {
     await ensureArticleEditorColumns(env)
     await ensureSlackColumns(env)
+    await ensureDiscordColumns(env)
     await ensureStatsAdsTables(env)
     await ensureTeamPageTable(env)
     await ensureScheduleTable(env.DB)
@@ -1947,13 +1952,15 @@ export async function handleApi(
         throw err
       }
       const content = await cleanStoredContent(env, String(body.content || ''))
-      const announce = status === 'published' && slackEnabled(env)
+      const slackOn = status === 'published' && slackEnabled(env)
+      const discordOn = status === 'published' && discordEnabled(env)
+      const announce = slackOn || discordOn
       await env.DB.prepare(
         `INSERT INTO articles
          (id, title, slug, excerpt, content, featured_image, category, content_type, tags_json,
           author, author_id, editor, editor_id, reviewed_by, reviewed_by_id, reviewed_at,
-          status, featured, scheduled_at, created_at, updated_at, published_at, slack_pending)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          status, featured, scheduled_at, created_at, updated_at, published_at, slack_pending, discord_pending)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           articleId,
@@ -1978,12 +1985,16 @@ export async function handleApi(
           Number(body.createdAt) || now,
           Number(body.updatedAt) || now,
           body.publishedAt ?? null,
-          announce ? 1 : 0,
+          slackOn ? 1 : 0,
+          discordOn ? 1 : 0,
         )
         .run()
       await purgeSitemapCache(env)
       if (announce) {
-        const pending = announcePending(env, [articleId])
+        const pending = Promise.allSettled([
+          announcePending(env, [articleId]),
+          announceDiscordPending(env, [articleId]),
+        ])
         if (ctx) ctx.waitUntil(pending)
         else await pending
       }
@@ -2332,15 +2343,23 @@ export async function handleApi(
             articleId,
           )
           .run()
-        const goingLive = existing.status !== 'published' && next.status === 'published' && slackEnabled(env)
+        const goingLive =
+          existing.status !== 'published' &&
+          next.status === 'published' &&
+          (slackEnabled(env) || discordEnabled(env))
         if (goingLive) {
           await env.DB.prepare(
-            `UPDATE articles SET slack_pending = CASE WHEN slack_notified_at IS NULL THEN 1 ELSE slack_pending END
+            `UPDATE articles SET
+               slack_pending = CASE WHEN ? = 1 AND slack_notified_at IS NULL THEN 1 ELSE slack_pending END,
+               discord_pending = CASE WHEN ? = 1 AND discord_notified_at IS NULL THEN 1 ELSE discord_pending END
              WHERE id = ? AND status = 'published'`,
           )
-            .bind(articleId)
+            .bind(slackEnabled(env) ? 1 : 0, discordEnabled(env) ? 1 : 0, articleId)
             .run()
-          const pending = announcePending(env, [articleId])
+          const pending = Promise.allSettled([
+            announcePending(env, [articleId]),
+            announceDiscordPending(env, [articleId]),
+          ])
           if (ctx) ctx.waitUntil(pending)
           else await pending
         }

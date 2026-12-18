@@ -71,7 +71,11 @@ CREATE TABLE IF NOT EXISTS articles (
   -- Set only when a story first goes live and Slack announcing is on.
   slack_pending INTEGER NOT NULL DEFAULT 0,
   slack_claimed_at INTEGER,
-  slack_notified_at INTEGER
+  slack_notified_at INTEGER,
+  -- Set only when a story first goes live and Discord announcing is on.
+  discord_pending INTEGER NOT NULL DEFAULT 0,
+  discord_claimed_at INTEGER,
+  discord_notified_at INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_articles_status ON articles(status);
