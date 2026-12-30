@@ -45,3 +45,5 @@ blob-report/
 src/data/wp-subscribers-import.json
 src/data/wp-import.json
 .seed-*.sql
+.restore-wp-media/
+*.tar
