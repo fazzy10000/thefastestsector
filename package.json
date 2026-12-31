@@ -22,7 +22,8 @@
     "seed:staging": "node scripts/seed-staging.mjs",
     "db:migrate:staging": "npx wrangler d1 execute thefastestsector-staging --remote --file=worker/schema.sql",
     "import:wp": "node scripts/import-wp.mjs",
-    "restore:wp-media:staging": "node scripts/restore-wp-media-staging.mjs",
+    "restore:wp-media:staging": "node scripts/restore-wp-media.mjs --target staging",
+    "restore:wp-media:prod": "node scripts/restore-wp-media.mjs --target prod",
     "seed:d1": "node scripts/seed-d1.mjs",
     "db:migrate": "npx wrangler d1 execute thefastestsector --local --file=worker/schema.sql",
     "db:migrate:remote": "npx wrangler d1 execute thefastestsector --remote --file=worker/schema.sql"
