@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Restore old WordPress article images onto staging or production from a media export tar.
+ * Restore old WordPress article images onto staging or production from a media export tar,
+ * or promote already-restored images from staging to production (--from-staging).
  *
  *   node scripts/restore-wp-media.mjs --target staging --tar C:\path\to\media-export.tar
  *   node scripts/restore-wp-media.mjs --target staging --tar ... --apply
@@ -8,6 +9,8 @@
  *
  *   node scripts/restore-wp-media.mjs --target prod --tar C:\path\to\media-export.tar
  *   node scripts/restore-wp-media.mjs --target prod --tar ... --apply --confirm-prod
+ *   node scripts/restore-wp-media.mjs --target prod --from-staging
+ *   node scripts/restore-wp-media.mjs --target prod --from-staging --apply --confirm-prod
  *   node scripts/restore-wp-media.mjs --target prod --rollback --confirm-prod [--run <id>]
  *
  * Dry run is always the default. Production apply/rollback require --confirm-prod.
@@ -20,6 +23,8 @@ import { fileURLToPath } from 'node:url'
 import {
   PROD_SOURCE_DB,
   STAGE_TABLE,
+  STAGING_SOURCE_DB,
+  STAGING_SOURCE_R2,
   assertSelectOnly,
   assertTargetPair,
   buildAtomicSwapSql,
@@ -30,8 +35,10 @@ import {
   extractCacheKey,
   extractWpUploadUrls,
   indexTarFiles,
+  isValidWpR2Key,
   matchUploadUrl,
   parseRestoreArgs,
+  planFromStaging,
   rewriteWpUrls,
   splitSqlChunks,
   sqlString,
@@ -43,6 +50,7 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const OUT_DIR = path.join(root, '.restore-wp-media')
 const wranglerJs = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js')
+const STAGING_MEDIA_BASE = 'https://staging.thefastestsector.com/media'
 const MAX_EDGE = 1600
 const SHRINK_OVER = 2 * 1024 * 1024
 const CMD_CHUNK_BYTES = 4500
@@ -87,13 +95,19 @@ function wranglerAsync(args) {
 
 async function mapPool(items, limit, worker) {
   const pending = new Set()
+  const errors = []
   for (const item of items) {
-    const task = Promise.resolve().then(() => worker(item))
+    const task = Promise.resolve()
+      .then(() => worker(item))
+      .catch((err) => {
+        errors.push({ item, error: err })
+      })
     pending.add(task)
     task.finally(() => pending.delete(task))
     if (pending.size >= limit) await Promise.race(pending)
   }
   await Promise.all(pending)
+  return errors
 }
 
 function parseD1JsonOutput(out) {
@@ -315,6 +329,75 @@ function atomicSwapArticle(config, {
   return returned.length > 0
 }
 
+function backupAndSwap(config, plannedUpdates, sourceMeta, uploadedCount) {
+  const { target } = config
+  if (!plannedUpdates.length) {
+    console.log(`No ${target.name} articles needed updates. Skipping backup and D1 writes.`)
+    return
+  }
+
+  const runId = makeRunId()
+  const runPaths = targetPaths(OUT_DIR, target.name, runId)
+  fs.mkdirSync(runPaths.runDir, { recursive: true })
+  fs.writeFileSync(
+    runPaths.backupPath,
+    JSON.stringify(
+      {
+        runId,
+        createdAt: new Date().toISOString(),
+        target: target.name,
+        db: target.db,
+        bucket: target.bucket,
+        ...sourceMeta,
+        articles: plannedUpdates.map((item) => ({
+          id: item.id,
+          updated_at: item.updated_at,
+          before: item.before,
+          after: {
+            featured_image: item.after.featured_image,
+            content_bytes: item.after.content_bytes,
+          },
+        })),
+      },
+      null,
+      2,
+    ),
+  )
+  console.log(`Saved backup (${plannedUpdates.length} articles): ${runPaths.backupPath}`)
+
+  d1Write(config, stageTableCreateSql())
+  let updated = 0
+  const conflicts = []
+  try {
+    for (const item of plannedUpdates) {
+      const ok = atomicSwapArticle(config, {
+        id: item.id,
+        nextContent: item.after.content,
+        nextFeatured: item.after.featured_image,
+        expectedUpdatedAt: item.updated_at,
+        expectedFeatured: item.before.featured_image,
+        expectedOldContentBytes: item.before.content_bytes,
+      })
+      if (ok) updated += 1
+      else conflicts.push(item.id)
+    }
+  } finally {
+    d1Write(config, stageTableDropSql())
+  }
+
+  console.log(
+    `Updated ${updated}/${plannedUpdates.length} ${target.name} articles. Synced ${uploadedCount} unique files to ${target.bucket}.`,
+  )
+  if (conflicts.length) {
+    console.warn(`Skipped ${conflicts.length} concurrently modified articles: ${conflicts.join(', ')}`)
+  }
+  if (target.name === 'prod') {
+    console.log(
+      'Reminder: purge Cloudflare cache (articles & sitemap tags or zone cache) so visitors see restored /media/images/wp/... URLs immediately.',
+    )
+  }
+}
+
 function resolveRollbackBackup(config) {
   const paths = targetPaths(OUT_DIR, config.target.name, config.runId)
   if (config.runId) {
@@ -387,20 +470,158 @@ async function rollback(config) {
   }
 }
 
-async function main() {
-  const config = parseRestoreArgs(process.argv.slice(2), process.env)
+async function checkStagingMediaExists(keys) {
+  const missing = []
+  let checked = 0
+  const errors = await mapPool(keys, 12, async (key) => {
+    const url = `${STAGING_MEDIA_BASE}/${key.split('/').map(encodeURIComponent).join('/')}`
+    const res = await fetch(url, { method: 'HEAD' })
+    if (!res.ok) missing.push({ key, status: res.status })
+    checked += 1
+    if (checked % 100 === 0 || checked === keys.length) {
+      console.log(`verified ${checked}/${keys.length} staging R2 objects`)
+    }
+  })
+  for (const err of errors) {
+    missing.push({ key: err.item, error: err.error?.message || String(err.error) })
+  }
+  return missing
+}
+
+async function runFromStaging(config) {
   const { target } = config
-  assertTargetPair(target.name, target.db, target.bucket)
+  const paths = targetPaths(OUT_DIR, target.name)
+  fs.mkdirSync(paths.targetDir, { recursive: true })
+
+  console.log(`Reading published wp articles from ${PROD_SOURCE_DB} (SELECT only)...`)
+  const prodArticles = pageArticles(PROD_SOURCE_DB, `id LIKE 'wp-%' AND status = 'published'`)
+  console.log(`Production published wp articles: ${prodArticles.length}`)
+
+  console.log(`Reading wp articles from ${STAGING_SOURCE_DB} (SELECT only)...`)
+  const stagingArticles = pageArticles(STAGING_SOURCE_DB, `id LIKE 'wp-%'`)
+  console.log(`Staging wp articles: ${stagingArticles.length}`)
+
+  const plan = planFromStaging(prodArticles, stagingArticles)
+  const { categories } = plan
 
   console.log(
-    `WP Media Restore | target=${target.name} | db=${target.db} | r2=${target.bucket} | mode=${config.mode}`,
+    `Staging promote plan: clean=${categories.clean.length}, cleanPartial=${categories.cleanPartial.length}, ` +
+      `nothingToDo=${categories.nothingToDo.length}, missingOnStaging=${categories.missingOnStaging.length}, ` +
+      `notRestoredOnStaging=${categories.notRestoredOnStaging.length}, textDiffers=${categories.textDiffers.length}, ` +
+      `featuredDiffers=${categories.featuredDiffers.length}, mappingConflict=${categories.mappingConflict.length}, ` +
+      `uniqueR2Keys=${plan.r2Keys.length}`,
   )
 
-  if (config.rollback) {
-    await rollback(config)
+  let missingObjects = []
+  if (!config.apply) {
+    console.log(`Checking ${plan.r2Keys.length} R2 objects on ${STAGING_MEDIA_BASE}...`)
+    missingObjects = await checkStagingMediaExists(plan.r2Keys)
+  }
+
+  const report = {
+    generatedAt: new Date().toISOString(),
+    source: 'staging',
+    sourceDb: STAGING_SOURCE_DB,
+    sourceBucket: STAGING_SOURCE_R2,
+    target: target.name,
+    db: target.db,
+    bucket: target.bucket,
+    prodArticles: prodArticles.length,
+    stagingArticles: stagingArticles.length,
+    plannedCount: plan.plannedUpdates.length,
+    uniqueR2Keys: plan.r2Keys.length,
+    skippedFixableByCleanMap: plan.skippedFixableByCleanMap,
+    counts: {
+      clean: categories.clean.length,
+      cleanPartial: categories.cleanPartial.length,
+      nothingToDo: categories.nothingToDo.length,
+      missingOnStaging: categories.missingOnStaging.length,
+      notRestoredOnStaging: categories.notRestoredOnStaging.length,
+      textDiffers: categories.textDiffers.length,
+      featuredDiffers: categories.featuredDiffers.length,
+      mappingConflict: categories.mappingConflict.length,
+      missingStagingObjects: missingObjects.length,
+    },
+    missingStagingObjects: missingObjects,
+    categories,
+  }
+  fs.writeFileSync(paths.reportPath, JSON.stringify(report, null, 2))
+
+  if (!config.apply) {
+    console.log(
+      `Dry run only. Missing staging R2 objects: ${missingObjects.length}. Report: ${paths.reportPath}`,
+    )
     return
   }
 
+  printProdTimeTravelBookmark(target)
+
+  const already = fs.existsSync(paths.uploadedPath)
+    ? JSON.parse(fs.readFileSync(paths.uploadedPath, 'utf8'))
+    : {}
+  const cacheDir = path.join(paths.targetDir, 'staging-r2-cache')
+  fs.mkdirSync(cacheDir, { recursive: true })
+
+  let done = 0
+  let errors = []
+  try {
+    errors = await mapPool(plan.r2Keys, 6, async (key) => {
+      if (!isValidWpR2Key(key)) throw new Error(`Invalid R2 key: ${key}`)
+      const manifestKey = `staging:${key}`
+      if (already[manifestKey] === key) {
+        done += 1
+        return
+      }
+      const localFile = path.join(cacheDir, path.basename(key))
+      await wranglerAsync([
+        'r2',
+        'object',
+        'get',
+        `${STAGING_SOURCE_R2}/${key}`,
+        '--remote',
+        `--file=${localFile}`,
+      ])
+      const ready = await maybeShrink(localFile, key, { requireSharp: target.requireSharp })
+      await wranglerAsync([
+        'r2',
+        'object',
+        'put',
+        `${target.bucket}/${key}`,
+        `--file=${ready}`,
+        '--remote',
+        `--content-type=${contentTypeForName(key)}`,
+      ])
+      already[manifestKey] = key
+      done += 1
+      if (done % 25 === 0 || done === plan.r2Keys.length) {
+        fs.writeFileSync(paths.uploadedPath, JSON.stringify(already, null, 2))
+        console.log(`copied ${done}/${plan.r2Keys.length} R2 objects to ${target.bucket}`)
+      }
+    })
+  } finally {
+    fs.writeFileSync(paths.uploadedPath, JSON.stringify(already, null, 2))
+  }
+
+  if (errors.length) {
+    const sample = errors
+      .slice(0, 5)
+      .map((e) => `${e.item}: ${e.error?.message || e.error}`)
+      .join('; ')
+    throw new Error(
+      `Aborting before D1 writes: ${errors.length} R2 object copy error(s). First errors: ${sample}`,
+    )
+  }
+
+  backupAndSwap(
+    config,
+    plan.plannedUpdates,
+    { source: 'staging', sourceDb: STAGING_SOURCE_DB, sourceBucket: STAGING_SOURCE_R2 },
+    plan.r2Keys.length,
+  )
+}
+
+async function runFromTar(config) {
+  const { target } = config
   if (!fs.existsSync(config.tarPath)) {
     throw new Error(`Tar not found: ${config.tarPath}`)
   }
@@ -429,6 +650,7 @@ async function main() {
 
   const report = {
     generatedAt: new Date().toISOString(),
+    source: 'tar',
     target: target.name,
     db: target.db,
     bucket: target.bucket,
@@ -475,30 +697,44 @@ async function main() {
     : {}
 
   let done = 0
-  await mapPool(jobs, 6, async (job) => {
-    if (already[job.hash] === job.key) {
+  let errors = []
+  try {
+    errors = await mapPool(jobs, 6, async (job) => {
+      if (already[job.hash] === job.key) {
+        done += 1
+        return
+      }
+      const extracted = path.join(extractDir, job.file.path)
+      const ready = await maybeShrink(extracted, job.file.path, { requireSharp: target.requireSharp })
+      await wranglerAsync([
+        'r2',
+        'object',
+        'put',
+        `${target.bucket}/${job.key}`,
+        `--file=${ready}`,
+        '--remote',
+        `--content-type=${contentTypeForName(job.file.path)}`,
+      ])
+      already[job.hash] = job.key
       done += 1
-      return
-    }
-    const extracted = path.join(extractDir, job.file.path)
-    const ready = await maybeShrink(extracted, job.file.path, { requireSharp: target.requireSharp })
-    await wranglerAsync([
-      'r2',
-      'object',
-      'put',
-      `${target.bucket}/${job.key}`,
-      `--file=${ready}`,
-      '--remote',
-      `--content-type=${contentTypeForName(job.file.path)}`,
-    ])
-    already[job.hash] = job.key
-    done += 1
-    if (done % 25 === 0 || done === jobs.length) {
-      fs.writeFileSync(paths.uploadedPath, JSON.stringify(already, null, 2))
-      console.log(`uploaded ${done}/${jobs.length} to ${target.bucket}`)
-    }
-  })
-  fs.writeFileSync(paths.uploadedPath, JSON.stringify(already, null, 2))
+      if (done % 25 === 0 || done === jobs.length) {
+        fs.writeFileSync(paths.uploadedPath, JSON.stringify(already, null, 2))
+        console.log(`uploaded ${done}/${jobs.length} to ${target.bucket}`)
+      }
+    })
+  } finally {
+    fs.writeFileSync(paths.uploadedPath, JSON.stringify(already, null, 2))
+  }
+
+  if (errors.length) {
+    const sample = errors
+      .slice(0, 5)
+      .map((e) => `${e.item.key}: ${e.error?.message || e.error}`)
+      .join('; ')
+    throw new Error(
+      `Aborting before D1 writes: ${errors.length} R2 upload error(s). First errors: ${sample}`,
+    )
+  }
 
   const plannedUpdates = []
   for (const article of targetArticles) {
@@ -521,66 +757,30 @@ async function main() {
     })
   }
 
-  const runId = makeRunId()
-  const runPaths = targetPaths(OUT_DIR, target.name, runId)
-  fs.mkdirSync(runPaths.runDir, { recursive: true })
-  fs.writeFileSync(
-    runPaths.backupPath,
-    JSON.stringify(
-      {
-        runId,
-        createdAt: new Date().toISOString(),
-        target: target.name,
-        db: target.db,
-        bucket: target.bucket,
-        tar: config.tarPath,
-        articles: plannedUpdates.map((item) => ({
-          id: item.id,
-          updated_at: item.updated_at,
-          before: item.before,
-          after: {
-            featured_image: item.after.featured_image,
-            content_bytes: item.after.content_bytes,
-          },
-        })),
-      },
-      null,
-      2,
-    ),
-  )
-  console.log(`Saved backup (${plannedUpdates.length} articles): ${runPaths.backupPath}`)
+  backupAndSwap(config, plannedUpdates, { source: 'tar', tar: config.tarPath }, jobs.length)
+}
 
-  d1Write(config, stageTableCreateSql())
-  let updated = 0
-  const conflicts = []
-  try {
-    for (const item of plannedUpdates) {
-      const ok = atomicSwapArticle(config, {
-        id: item.id,
-        nextContent: item.after.content,
-        nextFeatured: item.after.featured_image,
-        expectedUpdatedAt: item.updated_at,
-        expectedFeatured: item.before.featured_image,
-        expectedOldContentBytes: item.before.content_bytes,
-      })
-      if (ok) updated += 1
-      else conflicts.push(item.id)
-    }
-  } finally {
-    d1Write(config, stageTableDropSql())
-  }
+async function main() {
+  const config = parseRestoreArgs(process.argv.slice(2), process.env)
+  const { target } = config
+  assertTargetPair(target.name, target.db, target.bucket)
 
+  const sourceLabel = config.rollback ? 'backup' : config.fromStaging ? 'staging' : 'tar'
   console.log(
-    `Updated ${updated}/${plannedUpdates.length} ${target.name} articles. Uploaded ${jobs.length} unique files to ${target.bucket}.`,
+    `WP Media Restore | target=${target.name} | source=${sourceLabel} | db=${target.db} | r2=${target.bucket} | mode=${config.mode}`,
   )
-  if (conflicts.length) {
-    console.warn(`Skipped ${conflicts.length} concurrently modified articles: ${conflicts.join(', ')}`)
+
+  if (config.rollback) {
+    await rollback(config)
+    return
   }
-  if (target.name === 'prod') {
-    console.log(
-      'Reminder: purge Cloudflare cache (articles & sitemap tags or zone cache) so visitors see restored /media/images/wp/... URLs immediately.',
-    )
+
+  if (config.fromStaging) {
+    await runFromStaging(config)
+    return
   }
+
+  await runFromTar(config)
 }
 
 main().catch((err) => {

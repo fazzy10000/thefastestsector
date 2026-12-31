@@ -9,8 +9,10 @@ import {
   extractCacheKey,
   extractWpUploadUrls,
   indexTarFiles,
+  isValidWpR2Key,
   matchUploadUrl,
   parseRestoreArgs,
+  planFromStaging,
   r2KeyFor,
   resolveTarget,
   rewriteWpUrls,
@@ -310,5 +312,137 @@ describe('chunking and atomic SQL swap/rollback', () => {
 
     db.exec(stageTableDropSql())
     db.close()
+  })
+})
+
+describe('--from-staging CLI and planner', () => {
+  it('validates --from-staging flag combinations and R2 key format', () => {
+    expect(() => parseRestoreArgs(['--target', 'staging', '--from-staging'])).toThrow(/only valid with --target prod/)
+    expect(() =>
+      parseRestoreArgs(['--target', 'prod', '--from-staging', '--tar', 'x.tar']),
+    ).toThrow(/Cannot combine --from-staging and --tar/)
+    expect(() =>
+      parseRestoreArgs(['--target', 'prod', '--from-staging', '--rollback', '--confirm-prod']),
+    ).toThrow(/Cannot combine --from-staging and --rollback/)
+    expect(() => parseRestoreArgs(['--target', 'prod', '--from-staging', '--apply'])).toThrow(
+      /--confirm-prod/,
+    )
+
+    const dry = parseRestoreArgs(['--target', 'prod', '--from-staging'], { WP_MEDIA_TAR: 'ignored.tar' })
+    expect(dry.mode).toBe('dry-run')
+    expect(dry.fromStaging).toBe(true)
+    expect(dry.tarPath).toBeNull()
+
+    const apply = parseRestoreArgs(['--target', 'prod', '--from-staging', '--apply', '--confirm-prod'])
+    expect(apply.mode).toBe('apply')
+    expect(apply.fromStaging).toBe(true)
+
+    expect(isValidWpR2Key('images/wp/abcdef123456-indy.jpg')).toBe(true)
+    expect(isValidWpR2Key('images/wp/../escape.jpg')).toBe(false)
+    expect(isValidWpR2Key('images/other/abcdef123456-indy.jpg')).toBe(false)
+  })
+
+  it('plans clean, srcset-stripped, and partial rewrites while skipping text diffs and conflicts', () => {
+    const prodRows = [
+      {
+        id: 'wp-clean',
+        updated_at: 100,
+        featured_image: 'https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/a.jpg',
+        content:
+          '<p>Race</p><img src="https://i0.wp.com/thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/b.png?resize=800%2C600" srcset="https://i0.wp.com/thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/b-300x200.png 300w" />',
+      },
+      {
+        id: 'wp-partial',
+        updated_at: 101,
+        featured_image: '',
+        content:
+          '<img src="https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/a.jpg" /><img src="https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/unmatched.jpg" />',
+      },
+      {
+        id: 'wp-edited',
+        updated_at: 102,
+        featured_image: 'https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/a.jpg',
+        content: '<p>Updated copy on prod</p>',
+      },
+      {
+        id: 'wp-missing',
+        updated_at: 103,
+        featured_image: 'https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/a.jpg',
+        content: '<p>Missing on staging</p>',
+      },
+      {
+        id: 'wp-unrestored',
+        updated_at: 104,
+        featured_image: 'https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/z.jpg',
+        content: '<p>Same</p>',
+      },
+      {
+        id: 'wp-conflict-1',
+        updated_at: 105,
+        featured_image: 'https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/dup.jpg',
+        content: '<p>One</p>',
+      },
+      {
+        id: 'wp-conflict-2',
+        updated_at: 106,
+        featured_image: 'https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/dup.jpg',
+        content: '<p>Two</p>',
+      },
+    ]
+
+    const stagingRows = [
+      {
+        id: 'wp-clean',
+        updated_at: 999,
+        featured_image: '/media/images/wp/111111111111-a.jpg',
+        content: '<p>Race</p><img src="/media/images/wp/222222222222-b.png?resize=800%2C600" />',
+      },
+      {
+        id: 'wp-partial',
+        updated_at: 999,
+        featured_image: '',
+        content:
+          '<img src="/media/images/wp/111111111111-a.jpg" /><img src="https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/unmatched.jpg" />',
+      },
+      {
+        id: 'wp-edited',
+        updated_at: 999,
+        featured_image: '/media/images/wp/111111111111-a.jpg',
+        content: '<p>Old copy on staging</p>',
+      },
+      {
+        id: 'wp-unrestored',
+        updated_at: 999,
+        featured_image: 'https://thefastestsectorcom.wpcomstaging.com/wp-content/uploads/2026/08/z.jpg',
+        content: '<p>Same</p>',
+      },
+      {
+        id: 'wp-conflict-1',
+        updated_at: 999,
+        featured_image: '/media/images/wp/333333333333-dup1.jpg',
+        content: '<p>One</p>',
+      },
+      {
+        id: 'wp-conflict-2',
+        updated_at: 999,
+        featured_image: '/media/images/wp/444444444444-dup2.jpg',
+        content: '<p>Two</p>',
+      },
+    ]
+
+    const plan = planFromStaging(prodRows, stagingRows)
+    expect(plan.categories.clean).toEqual(['wp-clean'])
+    expect(plan.categories.cleanPartial).toEqual(['wp-partial'])
+    expect(plan.categories.textDiffers.map((x) => x.id)).toEqual(['wp-edited'])
+    expect(plan.categories.missingOnStaging).toEqual(['wp-missing'])
+    expect(plan.categories.notRestoredOnStaging).toEqual(['wp-unrestored'])
+    expect(plan.categories.mappingConflict.map((x) => x.id).sort()).toEqual([
+      'wp-conflict-1',
+      'wp-conflict-2',
+    ])
+    expect(plan.r2Keys).toEqual(['images/wp/111111111111-a.jpg', 'images/wp/222222222222-b.png'])
+    expect(plan.plannedUpdates).toHaveLength(2)
+    expect(plan.plannedUpdates[0].updated_at).toBe(100)
+    expect(plan.skippedFixableByCleanMap).toBe(1)
   })
 })

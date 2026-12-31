@@ -8,8 +8,22 @@ import path from 'node:path'
 export const WP_UPLOAD_RE =
   /(?:https?:)?\/\/(?:i[0-2]\.wp\.com\/)?(?:www\.)?(?:thefastestsectorcom\.wpcomstaging\.com|thefastestsector\.com)\/wp-content\/uploads\/[^\s"'<>)\\,?#&]+/gi
 
+export const SAFE_WP_R2_KEY_RE = /^images\/wp\/[0-9a-f]{12}-[A-Za-z0-9._-]+$/
+const MEDIA_WP_URL_RE = /\/media\/(images\/wp\/[0-9a-f]{12}-[A-Za-z0-9._-]+)/g
+const URL_TOKEN_RE = new RegExp(
+  `${WP_UPLOAD_RE.source}|${MEDIA_WP_URL_RE.source}`,
+  'gi',
+)
+const SRCSET_ATTR_RE = /\ssrcset=(["'])[\s\S]*?\1/gi
+
 export const PROD_SOURCE_DB = 'thefastestsector'
+export const STAGING_SOURCE_DB = 'thefastestsector-staging'
+export const STAGING_SOURCE_R2 = 'tfs-images-staging'
 export const STAGE_TABLE = '_wp_media_restore_stage'
+
+export function isValidWpR2Key(key) {
+  return SAFE_WP_R2_KEY_RE.test(String(key || ''))
+}
 
 export const TARGETS = Object.freeze({
   staging: Object.freeze({
@@ -57,6 +71,7 @@ export function parseRestoreArgs(argv, env = {}) {
   let apply = false
   let rollback = false
   let confirmProd = false
+  let fromStaging = false
 
   const takeValue = (flag, inlineValue, args, index) => {
     if (inlineValue !== undefined) {
@@ -92,6 +107,8 @@ export function parseRestoreArgs(argv, env = {}) {
       rollback = true
     } else if (flag === '--confirm-prod' && inlineValue === undefined) {
       confirmProd = true
+    } else if (flag === '--from-staging' && inlineValue === undefined) {
+      fromStaging = true
     } else {
       throw new Error(`Unknown argument: ${raw}`)
     }
@@ -108,6 +125,17 @@ export function parseRestoreArgs(argv, env = {}) {
   if (runId && !rollback) {
     throw new Error('--run can only be used with --rollback.')
   }
+  if (fromStaging) {
+    if (target.name !== 'prod') {
+      throw new Error('--from-staging is only valid with --target prod.')
+    }
+    if (tarPath) {
+      throw new Error('Cannot combine --from-staging and --tar.')
+    }
+    if (rollback) {
+      throw new Error('Cannot combine --from-staging and --rollback.')
+    }
+  }
 
   const mode = rollback ? 'rollback' : apply ? 'apply' : 'dry-run'
 
@@ -115,8 +143,8 @@ export function parseRestoreArgs(argv, env = {}) {
     throw new Error(`Refusing to run --${mode} on prod without --confirm-prod.`)
   }
 
-  const resolvedTar = tarPath || env.WP_MEDIA_TAR || ''
-  if (mode !== 'rollback' && !resolvedTar) {
+  const resolvedTar = fromStaging ? '' : tarPath || env.WP_MEDIA_TAR || ''
+  if (mode !== 'rollback' && !fromStaging && !resolvedTar) {
     throw new Error('Missing media export tar path. Pass --tar <path> or set WP_MEDIA_TAR.')
   }
 
@@ -126,6 +154,7 @@ export function parseRestoreArgs(argv, env = {}) {
     apply,
     rollback,
     confirmProd,
+    fromStaging,
     tarPath: resolvedTar || null,
     runId: runId || null,
   })
@@ -492,4 +521,275 @@ export function buildAtomicSwapSql({
     `WHERE ${guards.join(' AND ')} ` +
     `RETURNING id`
   )
+}
+
+function firstDiffSnippet(a, b, radius = 40) {
+  const max = Math.min(a.length, b.length)
+  let pos = 0
+  while (pos < max && a[pos] === b[pos]) pos += 1
+  const start = Math.max(0, pos - radius)
+  return {
+    offset: pos,
+    prod: a.slice(start, pos + radius),
+    staging: b.slice(start, pos + radius),
+  }
+}
+
+function buildComparisonSkeleton(text) {
+  const source = String(text || '')
+  const withoutSrcset = source.replace(SRCSET_ATTR_RE, (attr) =>
+    /wp-content\/uploads|\/media\/images\/wp\//i.test(attr) ? '' : attr,
+  )
+  const normalized = withoutSrcset.replace(/&amp;/g, '&')
+  const tokens = []
+  const skeleton = normalized.replace(URL_TOKEN_RE, (match) => {
+    tokens.push(match)
+    return '\0URL\0'
+  })
+  return { skeleton, tokens }
+}
+
+function extractFieldMapping(prodValue, stagingValue) {
+  const prodText = String(prodValue || '')
+  const stagingText = String(stagingValue || '')
+  const prodWpUrls = extractWpUploadUrls(prodText)
+
+  if (prodText === stagingText) {
+    return {
+      status: prodWpUrls.length ? 'unchanged-wp' : 'identical',
+      nextValue: prodText,
+      pairs: [],
+      remainingWp: prodWpUrls.length,
+    }
+  }
+
+  const prodSkel = buildComparisonSkeleton(prodText)
+  const stagingSkel = buildComparisonSkeleton(stagingText)
+  if (prodSkel.skeleton !== stagingSkel.skeleton || prodSkel.tokens.length !== stagingSkel.tokens.length) {
+    return {
+      status: 'diff',
+      diff: firstDiffSnippet(prodSkel.skeleton, stagingSkel.skeleton),
+    }
+  }
+
+  const fieldMap = new Map()
+  const pairs = []
+  let remainingWp = 0
+
+  for (let i = 0; i < prodSkel.tokens.length; i += 1) {
+    const pTok = prodSkel.tokens[i]
+    const sTok = stagingSkel.tokens[i]
+    if (pTok === sTok) {
+      if (extractWpUploadUrls(pTok).length) remainingWp += 1
+      continue
+    }
+    const isProdWp = extractWpUploadUrls(pTok).length === 1 && extractWpUploadUrls(pTok)[0] === pTok
+    const keyMatch = sTok.match(/^\/media\/(images\/wp\/[0-9a-f]{12}-[A-Za-z0-9._-]+)$/)
+    if (!isProdWp || !keyMatch || !isValidWpR2Key(keyMatch[1])) {
+      return {
+        status: 'diff',
+        diff: { offset: i, prod: pTok, staging: sTok },
+      }
+    }
+    const existing = fieldMap.get(pTok)
+    if (existing && existing !== sTok) {
+      return {
+        status: 'conflict',
+        url: pTok,
+        values: [existing, sTok],
+      }
+    }
+    fieldMap.set(pTok, sTok)
+    pairs.push([pTok, sTok, keyMatch[1]])
+  }
+
+  let nextValue = rewriteWpUrls(prodText, fieldMap)
+  if (nextValue !== stagingText) {
+    // Handle WordPress srcset attributes whose resized variants (-300x200 etc.) were stripped on staging
+    const strippedSrcset = nextValue.replace(SRCSET_ATTR_RE, (attr) =>
+      /wp-content\/uploads/i.test(attr) ? '' : attr,
+    )
+    if (strippedSrcset === stagingText) {
+      nextValue = strippedSrcset
+    }
+  }
+
+  if (nextValue !== stagingText) {
+    return {
+      status: 'diff',
+      diff: firstDiffSnippet(nextValue, stagingText),
+    }
+  }
+
+  return {
+    status: pairs.length ? (remainingWp > 0 ? 'partial' : 'clean') : 'identical',
+    nextValue,
+    pairs,
+    remainingWp,
+  }
+}
+
+/**
+ * Derive safe prod URL rewrites from staging articles without blindly copying staging text.
+ * Any article whose non-image text differs or whose URL mapping conflicts is skipped.
+ */
+export function planFromStaging(prodRows, stagingRows) {
+  const stagingById = new Map(stagingRows.map((row) => [row.id, row]))
+  const categories = {
+    clean: [],
+    cleanPartial: [],
+    nothingToDo: [],
+    missingOnStaging: [],
+    notRestoredOnStaging: [],
+    textDiffers: [],
+    featuredDiffers: [],
+    mappingConflict: [],
+  }
+
+  const candidates = []
+  const globalUrlMap = new Map()
+  const conflictedUrls = new Set()
+
+  for (const prod of prodRows) {
+    const prodFeatured = String(prod.featured_image || '')
+    const prodContent = String(prod.content || '')
+    const hasWp =
+      extractWpUploadUrls(prodFeatured).length > 0 || extractWpUploadUrls(prodContent).length > 0
+    if (!hasWp) {
+      categories.nothingToDo.push(prod.id)
+      continue
+    }
+
+    const staging = stagingById.get(prod.id)
+    if (!staging) {
+      categories.missingOnStaging.push(prod.id)
+      continue
+    }
+
+    const feat = extractFieldMapping(prodFeatured, staging.featured_image)
+    if (feat.status === 'diff') {
+      categories.featuredDiffers.push({ id: prod.id, diff: feat.diff })
+      continue
+    }
+    if (feat.status === 'conflict') {
+      categories.mappingConflict.push({ id: prod.id, url: feat.url, values: feat.values })
+      continue
+    }
+
+    const body = extractFieldMapping(prodContent, staging.content)
+    if (body.status === 'diff') {
+      categories.textDiffers.push({ id: prod.id, diff: body.diff })
+      continue
+    }
+    if (body.status === 'conflict') {
+      categories.mappingConflict.push({ id: prod.id, url: body.url, values: body.values })
+      continue
+    }
+
+    const allPairs = [...feat.pairs, ...body.pairs]
+    if (!allPairs.length) {
+      categories.notRestoredOnStaging.push(prod.id)
+      continue
+    }
+
+    // Check internal consistency between featured_image and content pairs
+    const localMap = new Map()
+    let internalConflict = null
+    for (const [from, to] of allPairs) {
+      const prev = localMap.get(from)
+      if (prev && prev !== to) {
+        internalConflict = { url: from, values: [prev, to] }
+        break
+      }
+      localMap.set(from, to)
+    }
+    if (internalConflict) {
+      categories.mappingConflict.push({ id: prod.id, ...internalConflict })
+      continue
+    }
+
+    for (const [from, to] of localMap.entries()) {
+      const existing = globalUrlMap.get(from)
+      if (existing && existing !== to) {
+        conflictedUrls.add(from)
+      } else {
+        globalUrlMap.set(from, to)
+      }
+    }
+
+    const remainingWp = (feat.remainingWp || 0) + (body.remainingWp || 0)
+    candidates.push({
+      prod,
+      nextFeatured: feat.nextValue,
+      nextContent: body.nextValue,
+      pairs: allPairs,
+      localMap,
+      remainingWp,
+    })
+  }
+
+  const plannedUpdates = []
+  const r2KeySet = new Set()
+
+  for (const item of candidates) {
+    const conflictUrl = [...item.localMap.keys()].find((url) => conflictedUrls.has(url))
+    if (conflictUrl) {
+      categories.mappingConflict.push({
+        id: item.prod.id,
+        url: conflictUrl,
+        reason: 'cross-article-conflict',
+      })
+      continue
+    }
+
+    for (const [, , key] of item.pairs) {
+      if (!isValidWpR2Key(key)) {
+        throw new Error(`Invalid R2 key from staging: ${key}`)
+      }
+      r2KeySet.add(key)
+    }
+
+    if (item.remainingWp > 0) categories.cleanPartial.push(item.prod.id)
+    else categories.clean.push(item.prod.id)
+
+    plannedUpdates.push({
+      id: item.prod.id,
+      updated_at: item.prod.updated_at,
+      before: {
+        featured_image: item.prod.featured_image,
+        content: item.prod.content,
+        content_bytes: Buffer.byteLength(String(item.prod.content || ''), 'utf8'),
+      },
+      after: {
+        featured_image: item.nextFeatured,
+        content: item.nextContent,
+        content_bytes: Buffer.byteLength(String(item.nextContent || ''), 'utf8'),
+      },
+    })
+  }
+
+  // Informational only: count how many skipped articles could be rewritten using the clean global map
+  const cleanMap = new Map([...globalUrlMap.entries()].filter(([url]) => !conflictedUrls.has(url)))
+  const skippedIds = new Set([
+    ...categories.textDiffers.map((x) => x.id),
+    ...categories.featuredDiffers.map((x) => x.id),
+  ])
+  let skippedFixableByCleanMap = 0
+  for (const prod of prodRows) {
+    if (!skippedIds.has(prod.id)) continue
+    const urls = [
+      ...extractWpUploadUrls(prod.featured_image),
+      ...extractWpUploadUrls(prod.content),
+    ]
+    if (urls.length && urls.some((u) => cleanMap.has(u))) {
+      skippedFixableByCleanMap += 1
+    }
+  }
+
+  return {
+    plannedUpdates,
+    r2Keys: [...r2KeySet].sort(),
+    categories,
+    skippedFixableByCleanMap,
+  }
 }
