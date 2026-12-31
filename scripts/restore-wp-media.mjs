@@ -562,6 +562,13 @@ async function runFromStaging(config) {
   const cacheDir = path.join(paths.targetDir, 'staging-r2-cache')
   fs.mkdirSync(cacheDir, { recursive: true })
 
+  const keysByHash = new Map()
+  for (const key of plan.r2Keys) {
+    const hash = key.slice('images/wp/'.length, 'images/wp/'.length + 12)
+    if (!keysByHash.has(hash)) keysByHash.set(hash, [])
+    keysByHash.get(hash).push(key)
+  }
+
   let done = 0
   let errors = []
   try {
@@ -573,14 +580,47 @@ async function runFromStaging(config) {
         return
       }
       const localFile = path.join(cacheDir, path.basename(key))
-      await wranglerAsync([
-        'r2',
-        'object',
-        'get',
-        `${STAGING_SOURCE_R2}/${key}`,
-        '--remote',
-        `--file=${localFile}`,
-      ])
+      try {
+        await wranglerAsync([
+          'r2',
+          'object',
+          'get',
+          `${STAGING_SOURCE_R2}/${key}`,
+          '--remote',
+          `--file=${localFile}`,
+        ])
+      } catch (err) {
+        const msg = err?.message || String(err)
+        if (!/does not exist/i.test(msg)) throw err
+        // Fallback for PR #18's duplicate-hash staging bug: fetch sibling object with the same SHA-256 prefix
+        const hash = key.slice('images/wp/'.length, 'images/wp/'.length + 12)
+        const siblings = (keysByHash.get(hash) || []).filter((k) => k !== key)
+        let recovered = false
+        for (const sibling of siblings) {
+          const cachedSibling = path.join(cacheDir, path.basename(sibling))
+          if (fs.existsSync(cachedSibling)) {
+            fs.copyFileSync(cachedSibling, localFile)
+            recovered = true
+            break
+          }
+          try {
+            await wranglerAsync([
+              'r2',
+              'object',
+              'get',
+              `${STAGING_SOURCE_R2}/${sibling}`,
+              '--remote',
+              `--file=${localFile}`,
+            ])
+            recovered = true
+            break
+          } catch {
+            // Try next sibling
+          }
+        }
+        if (!recovered) throw err
+        console.log(`recovered duplicate-hash key ${key} from same-hash sibling in ${STAGING_SOURCE_R2}`)
+      }
       const ready = await maybeShrink(localFile, key, { requireSharp: target.requireSharp })
       await wranglerAsync([
         'r2',
