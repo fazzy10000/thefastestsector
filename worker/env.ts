@@ -22,6 +22,8 @@ export interface Env {
   CACHE_PURGE_PROVEN?: string
   /** Incoming webhook for the internal channel. Absent on staging and until production is connected. */
   SLACK_ARTICLE_WEBHOOK_URL?: string
+  /** Incoming webhook for the public Discord articles channel. Absent on staging and until production is connected. */
+  DISCORD_ARTICLE_WEBHOOK_URL?: string
 }
 
 export interface SessionUser {

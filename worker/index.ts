@@ -1,5 +1,6 @@
 import { handleApi, publishDueScheduled } from './api'
 import { announcePending } from './slackAnnounce'
+import { announceDiscordPending } from './discordAnnounce'
 import type { Env } from './env'
 import { applyPrerender, buildDocument } from './prerender'
 import { buildSitemap } from './sitemap'
@@ -117,6 +118,9 @@ export default {
         await announcePending(env, freshIds.length ? freshIds : undefined).catch(() => {
           console.error('slack announce failed')
         })
+        await announceDiscordPending(env, freshIds.length ? freshIds : undefined).catch(() => {
+          console.error('discord announce failed')
+        })
         if (!dailySync) return
         await syncSchedule(env.DB).catch((err) => {
           console.error('schedule sync failed', err)
@@ -212,6 +216,7 @@ async function routeRequest(request: Request, env: Env, ctx: ExecutionContext): 
     })
     if (published?.ids.length) {
       ctx.waitUntil(announcePending(env, published.ids))
+      ctx.waitUntil(announceDiscordPending(env, published.ids))
     }
   }
 
